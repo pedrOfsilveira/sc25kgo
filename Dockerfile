@@ -10,7 +10,10 @@
 #   docker build -t sc25k .
 #   docker run -p 8080:8080 -v sc25k-data:/data sc25k
 
-FROM golang:1.26-alpine AS build
+# The build stage always runs on the host architecture and cross-compiles,
+# so multi-arch images (docker buildx --platform linux/amd64,linux/arm64)
+# don't need slow emulation.
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 WORKDIR /src
 
 COPY go.mod go.sum ./
@@ -18,7 +21,9 @@ RUN go mod download
 
 COPY . .
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/sc25k .
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/sc25k .
 
 FROM gcr.io/distroless/static-debian12
 COPY --from=build /out/sc25k /sc25k

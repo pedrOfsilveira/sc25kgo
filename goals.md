@@ -86,15 +86,20 @@ The first release does one thing well: guide a runner through the complete
 
 Full details in [docs/api.md](docs/api.md).
 
-## Phase 2 — quality and release (next)
+## Phase 2 — quality and release ✅ (pending first green CI run)
 
 - [x] Store tests on a temporary SQLite database (seed, rewards, repeats, cancel).
 - [x] Handler tests with `httptest` (success, validation, not-found, auth).
-- [ ] Transaction rollback test (inject a failing statement).
-- [ ] CI: `go vet ./...`, `go test ./...`, `docker build` on every push.
-- [ ] Browser smoke test of the workout loop (Playwright or manual checklist).
-- [x] Dockerfile, `fly.toml`, systemd unit and backup notes.
-- [ ] Tagged releases with prebuilt binaries (linux/amd64, linux/arm64).
+- [x] Transaction rollback test (a trigger makes the XP update fail).
+- [x] CI: `go vet ./...`, `go test -race ./...`, `docker build` on every push.
+- [x] Manual smoke-test checklist for the workout loop ([docs/testing.md](docs/testing.md)).
+- [x] Dockerfile (multi-arch, cross-compiled), `fly.toml`, systemd unit and backup notes.
+- [x] Tagged releases: pushing `vX.Y.Z` builds linux/amd64, linux/arm64,
+      windows/amd64 and darwin/arm64 binaries + SHA256SUMS, and pushes
+      `ghcr.io/pedrofsilveira/sc25kgo` (`.github/workflows/release.yml`).
+- [ ] First deploy (Fly.io or VPS) and a full smoke test on a phone.
+- [ ] Automated browser test of the workout loop (Playwright), if manual
+      checks start to hurt.
 
 ## Phase 3 — nice to have, from the original app
 

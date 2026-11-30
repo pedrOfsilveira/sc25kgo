@@ -1,0 +1,85 @@
+# Testing SC25K
+
+## Automated
+
+```sh
+go vet ./...
+go test ./...          # add -race on Linux/macOS (needs CGO)
+```
+
+| Package           | What is covered |
+| ----------------- | --------------- |
+| `internal/store`  | Plan validation (27 sessions, warm-up first, cool-down last), migrations + seed on a fresh database, re-opening an existing database (idempotent seed, history kept), XP rules (first / repeat / cancel / clamping), run validation, progress and next session, transaction rollback when the XP update fails, profile updates. |
+| `internal/server` | Every endpoint through `httptest`: success, `400` validation, `404`, unknown fields, multiple JSON objects, Basic Auth on/off (`/healthz` stays open), static files, CSP header, `405` on non-GET static requests. |
+
+Each test opens its own SQLite file in a temporary directory, so tests are
+independent and leave nothing behind. CI (`.github/workflows/ci.yml`) runs
+vet, tests with the race detector, a CGO-free build and `docker build` on
+every push and pull request.
+
+## Manual smoke test (before a release)
+
+The workout loop lives in the browser and depends on timers, audio and
+device APIs, so check it by hand on a real phone. It takes about 5 minutes.
+
+Start from an empty database:
+
+```sh
+go run . -db data/smoke.db
+```
+
+Open the app on the phone (same Wi-Fi: `http://<your-pc-ip>:8080`, or a
+deployed instance).
+
+### Home
+
+- [ ] Onboarding shows on first visit (3 steps, BACK/NEXT, START! closes it) and not again after a reload.
+- [ ] "?" opens the help dialog.
+- [ ] Week 1 is unlocked; weeks 2–9 show a lock and a toast when tapped.
+- [ ] Scrolling zooms the cartridge in the middle of the screen; captions are not covered.
+- [ ] TODAY'S MISSION shows WEEK 1 · DAY 1 and opens the overview when tapped.
+
+### Workout
+
+- [ ] Week 1 → Day 1 → overview shows 30 MIN, 8x run cycles, reward 115 XP.
+- [ ] START RUN → workout screen, timer at 05:00, "PRESS START" blinking.
+- [ ] Green button starts; the countdown moves; the screen does not dim.
+- [ ] Green button pauses; the countdown stops; the page title shows the time while running.
+- [ ] SKIP WARMUP jumps to RUN 01:00 and disappears.
+- [ ] At the end of an interval there is a beep + vibration and the phase/GIF changes.
+- [ ] Lock the phone for 30 s while running, unlock: the time moved on by ~30 s.
+- [ ] Reload the page while running: "RUN RESTORED" toast, timer still correct and running.
+- [ ] Red button → WARNING dialog; NO resumes (if it was running), YES saves and returns home.
+- [ ] Quitting within the first minute shows "RUN DISREGARDED" and saves nothing.
+
+To reach the end quickly, open the browser console and run:
+
+```js
+const w = JSON.parse(localStorage.getItem('sc25k.workout'));
+w.activeMs = (w.stage.totalSeconds - 5) * 1000; w.runningSince = Date.now();
+localStorage.setItem('sc25k.workout', JSON.stringify(w)); location.reload();
+```
+
+### Finish
+
+- [ ] MISSION COMPLETE with confetti, victory sound and the XP counter animating to +115.
+- [ ] The note says DAY SAVED and names the next session.
+- [ ] CONTINUE → home: Week 1 shows one green pip, XP is 115, mission is Day 2.
+- [ ] Repeating Week 1 Day 1 shows "REPEAT RUN — 50% XP" and awards 57 XP.
+
+### Memory card and profile
+
+- [ ] MEMORY lists the runs newest first with CLEAR / REPEAT / QUIT xx% badges.
+- [ ] PROFILE: renaming saves (upper-cased), stats match, SOUND/VIBRATION toggles persist after reload.
+
+### Offline queue
+
+- [ ] Start a run, turn on airplane mode, finish it (console shortcut above): "OFFLINE — RUN SAVED ON THIS DEVICE".
+- [ ] MEMORY shows the run as WAITING SYNC.
+- [ ] Turn airplane mode off: "1 OFFLINE RUN SYNCED!" and XP updates.
+
+### Deployment
+
+- [ ] `curl https://<host>/healthz` returns `{"database":"ok","status":"ok"}`.
+- [ ] With `SC25K_PASSWORD` set, the browser asks for a password; wrong passwords are rejected.
+- [ ] After a restart/redeploy, progress and history are still there.

@@ -122,6 +122,19 @@ fly secrets set SC25K_PASSWORD='a-long-password'
 fly deploy
 ```
 
+Prebuilt binaries and a container image are published for every version tag:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+# → GitHub release with linux/windows/macOS binaries
+# → ghcr.io/pedrofsilveira/sc25kgo:v0.1.0
+```
+
+## Testing
+
+`go test ./...` covers the store and the HTTP API. The browser workout loop
+has a 5-minute manual checklist in **[docs/testing.md](docs/testing.md)**.
+
 ## API
 
 JSON over HTTP, documented in **[docs/api.md](docs/api.md)**.

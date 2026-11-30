@@ -185,6 +185,44 @@ func TestRecordRunRulesAndProgress(t *testing.T) {
 	}
 }
 
+// TestRecordRunRollsBack makes the XP update fail after the run row was
+// inserted and checks that the transaction leaves no trace.
+func TestRecordRunRollsBack(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	if _, err := s.db.ExecContext(ctx, `
+		CREATE TRIGGER fail_xp BEFORE UPDATE OF xp ON profile
+		BEGIN SELECT RAISE(ABORT, 'injected failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := s.RecordRun(ctx, RunInput{StageID: 1, Status: StatusCompleted, ElapsedSeconds: 1800})
+	if err == nil {
+		t.Fatal("expected RecordRun to fail")
+	}
+
+	var runs int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM runs").Scan(&runs); err != nil {
+		t.Fatal(err)
+	}
+	if runs != 0 {
+		t.Errorf("found %d runs after rollback, want 0", runs)
+	}
+	p, _ := s.GetProfile(ctx)
+	if p.XP != 0 {
+		t.Errorf("xp = %d after rollback, want 0", p.XP)
+	}
+
+	// The store must still work once the failure is gone.
+	if _, err := s.db.ExecContext(ctx, "DROP TRIGGER fail_xp"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecordRun(ctx, RunInput{StageID: 1, Status: StatusCompleted}); err != nil {
+		t.Fatalf("RecordRun after rollback: %v", err)
+	}
+}
+
 func TestRecordRunAllDoneHasNoNextStage(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
