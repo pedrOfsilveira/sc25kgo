@@ -226,14 +226,16 @@ button.mission-card:hover { border-color: var(--accent); }
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 24px 40px;
+  /* Row gap leaves room for the "WEEK X" caption plus the 1.15× zoom of the
+     active cartridge, so neither overlaps the cartridge below. */
+  gap: 64px 40px;
   width: 100%;
 }
 
 .cartucho-wrapper {
   /* The cartridge is drawn at 270×255 and scaled to 0.7; negative margins
      give the scaled box back its real footprint. */
-  margin: -30px 2px -20px;
+  margin: -30px 2px 0;
   background: none;
   border: 0;
   padding: 0;
