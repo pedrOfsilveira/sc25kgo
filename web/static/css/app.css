@@ -1,0 +1,855 @@
+/*
+ * SC25K — retro SNES styles.
+ * Ported from the Quasar/SCSS version (src/css/app.scss, IndexPage.vue,
+ * Cartucho.vue, MainLayout.vue). Sass color.adjust() results are written out
+ * as literal colours next to the expression they came from.
+ */
+
+/* ---------- Fonts ------------------------------------------------------- */
+@font-face { font-family: snes;   src: url(/fonts/snes.ttf)   format("truetype"); font-display: swap; }
+@font-face { font-family: street; src: url(/fonts/street.ttf) format("truetype"); font-display: swap; }
+@font-face { font-family: alien;  src: url(/fonts/alien.otf)  format("opentype"); font-display: swap; }
+@font-face { font-family: star;   src: url(/fonts/star.ttf)   format("truetype"); font-display: swap; }
+
+/* ---------- Tokens ------------------------------------------------------ */
+:root {
+  color-scheme: dark;
+
+  --bg: #12121e;
+  --panel: #090a0f;
+  --text: #ffffff;
+  --muted: #a0a0a0;
+
+  --accent: #ffd54f;
+  --positive: #4caf50;
+  --negative: #f44336;
+  --info: #00bcd4;
+  --warning: #ffc107;
+
+  --snes-light: #c9cace;
+  --snes-light-5: #bbbcc1;   /* snes-light -5% */
+  --snes-light-10: #aeafb5;  /* snes-light -10% */
+  --snes-dark: #81868a;
+  --snes-dark-10: #686c70;   /* snes-dark -10% */
+  --snes-dark-20: #505357;   /* snes-dark -20% */
+  --snes-dark-25: #44474a;   /* snes-dark -25% */
+  --snes-darker: #5a5b60;
+  --snes-darker-8: #46474b;  /* snes-darker -8% */
+  --snes-darker-15: #39393d; /* snes-darker -15% */
+  --snes-darker-20: #2f3033; /* snes-darker -20% */
+  --snes-blue: #1454b4;
+  --snes-blue-15: #0c3470;
+  --snes-yellow: #d3ad31;
+  --snes-yellow-15: #977a1f;
+  --snes-red: #bb192b;
+  --snes-red-15: #770f1b;
+  --snes-green: #14875a;
+  --snes-green-15: #0a4430;
+
+  --street-yellow: #f3f300;
+  --street-red: #ff0000;
+
+  --gutter: 16px;
+}
+
+/* ---------- Base -------------------------------------------------------- */
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  font-family: snes, system-ui, sans-serif;
+  background-color: var(--bg);
+  color: var(--text);
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[hidden] { display: none !important; }
+
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px dashed var(--accent); outline-offset: 3px; }
+
+svg.icon { width: 1em; height: 1em; fill: currentColor; vertical-align: -0.125em; }
+
+/* Font + colour utilities (same names as the original app) */
+.snes-font   { font-family: snes, sans-serif; }
+.street-font { font-family: street, sans-serif; }
+.alien-font  { font-family: alien, sans-serif; letter-spacing: 1px; }
+.star-font   { font-family: star, sans-serif; }
+
+.text-accent   { color: var(--accent); }
+.text-positive { color: var(--positive); }
+.text-negative { color: var(--negative); }
+.text-info     { color: var(--info); }
+.text-warning  { color: var(--warning); }
+.text-muted    { color: var(--muted); }
+
+.caption { font-size: 10px; color: var(--muted); }
+
+.border-btn {
+  background: transparent;
+  border: 2px solid currentColor;
+  border-radius: 0;
+  padding: 8px 14px;
+  font-size: 11px;
+  text-transform: uppercase;
+  transition: transform .15s ease, background .2s ease;
+}
+.border-btn:hover { background: rgba(255, 255, 255, 0.06); }
+.border-btn:active { transform: translateY(1px); }
+.border-btn:disabled { opacity: .4; cursor: not-allowed; }
+
+.retro-panel {
+  background-color: var(--panel);
+  border: 2px solid #fff;
+  border-radius: 4px;
+  box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.8);
+}
+
+.snes-blink { animation: retro-blink 2s infinite; }
+
+@keyframes retro-blink {
+  0%, 4% { opacity: 1; }
+  5%, 9% { opacity: 0; }
+  10%, 14% { opacity: 1; }
+  15%, 19% { opacity: 0; }
+  20%, 24% { opacity: 1; }
+  25%, 29% { opacity: 0; }
+  30%, 100% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snes-blink, .stars { animation: none !important; }
+  * { transition-duration: 0s !important; }
+}
+
+/* ---------- Star background -------------------------------------------- */
+.star-background {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.stars {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  background: transparent;
+  animation: anim-star 50s linear infinite;
+}
+.stars-medium { width: 2px; height: 2px; animation-duration: 100s; }
+.stars-big    { width: 3px; height: 3px; animation-duration: 150s; }
+@keyframes anim-star { from { transform: translateY(0); } to { transform: translateY(-2000px); } }
+
+/* ---------- Layout ------------------------------------------------------ */
+#app { position: relative; z-index: 1; }
+
+.view {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: var(--gutter);
+  padding-bottom: 150px; /* room for the console footer */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.page-title {
+  font-size: 22px;
+  margin: 24px 0 20px;
+  text-shadow: 3px 3px 0 #000;
+  color: var(--accent);
+}
+
+.panel-body { width: 100%; max-width: 520px; padding: 16px; margin-bottom: 16px; }
+
+/* ---------- Home -------------------------------------------------------- */
+.help-btn {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 30;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--accent);
+  background: rgba(9, 10, 15, .6);
+}
+
+.select {
+  margin: 0;
+  min-height: 26vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: clamp(32px, 9vw, 48px);
+  font-weight: normal;
+  text-shadow: 2px 2px 0 #000;
+}
+.select-end { margin-bottom: 20px; }
+
+.mission-row {
+  width: 100%;
+  max-width: 760px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 auto 24px;
+}
+@media (max-width: 700px) { .mission-row { grid-template-columns: 1fr; } }
+
+.mission-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 10px 12px;
+  color: var(--text);
+}
+button.mission-card:hover { border-color: var(--accent); }
+.mission-label { color: var(--muted); font-size: 10px; margin-bottom: 6px; }
+.mission-value { font-size: 14px; }
+
+/* Cartridge grid */
+.cartuchos-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 24px 40px;
+  width: 100%;
+}
+
+.cartucho-wrapper {
+  /* The cartridge is drawn at 270×255 and scaled to 0.7; negative margins
+     give the scaled box back its real footprint. */
+  margin: -30px 2px -20px;
+  background: none;
+  border: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  transform-origin: center center;
+  filter: brightness(0.6) grayscale(50%);
+  opacity: 0.7;
+}
+.cartucho-wrapper.active-card { transform: scale(1.15); z-index: 10; filter: brightness(1.1) grayscale(0%); opacity: 1; }
+.cartucho-wrapper.locked { filter: brightness(0.3) grayscale(100%) !important; opacity: 0.4 !important; cursor: not-allowed; }
+
+.cart-caption {
+  margin-top: -26px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #fff;
+  text-shadow: 2px 2px 0 #000;
+}
+.pips { display: inline-flex; gap: 4px; }
+.pip { width: 9px; height: 9px; border: 2px solid #777; }
+.pip.done { background: var(--positive); border-color: var(--positive); box-shadow: 0 0 6px rgba(76, 175, 80, .6); }
+
+.cartucho { transform: scale(0.7); transition: .5s all ease; }
+.cartucho-wrapper:not(.locked):hover .cartucho { transform: scale(0.65) translateY(-5px); }
+
+.cartucho-centro {
+  display: flex;
+  justify-content: center;
+  height: 255px;
+  width: 270px;
+  background-color: var(--snes-light);
+  position: relative;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  border-top: none;
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.5);
+}
+.bloco {
+  position: relative;
+  background-color: var(--snes-dark);
+  height: 40px;
+  border-radius: 2px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.4), 1px 3px 2px rgba(0, 0, 0, 0.25);
+}
+.cartucho-detalhe {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 3px;
+  width: 100px;
+  height: 245px;
+  z-index: -1;
+  background-color: var(--snes-darker);
+  bottom: 0;
+}
+.esquerda { left: -60px; }
+.esquerda .bloco { transform: translateX(-2px); }
+.direita { right: -60px; }
+.direita .bloco { transform: translateX(2px); }
+
+.parafuso::before, .parafuso2::before {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  height: 15px;
+  width: 15px;
+  border-radius: 50%;
+  background-color: var(--snes-dark-20);
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  box-shadow: 0 1px 1px rgba(255, 255, 255, 0.4);
+}
+.parafuso::after, .parafuso2::after {
+  content: "";
+  position: absolute;
+  bottom: 6px;
+  height: 11px;
+  width: 11px;
+  border-radius: 50%;
+  background-color: var(--snes-dark-10);
+  box-shadow: 0 -2px 4px rgba(0, 0, 0, 0.5), inset 0 -1px 0 rgba(255, 255, 255, 0.2);
+}
+.parafuso::before { left: 20%; }
+.parafuso::after { left: 22%; }
+.parafuso2::before { right: 20%; }
+.parafuso2::after { right: 22%; }
+
+.logo-wrapper {
+  position: relative;
+  padding: 0 6px 6px 6px;
+  width: 245px;
+  height: 110px;
+  margin-bottom: 10px;
+  background-color: var(--snes-light-10);
+  border-radius: 0 0 14px 14px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.15);
+  border-left: 1px solid rgba(0, 0, 0, 0.15);
+  box-shadow: inset 3px 3px 7px rgba(0, 0, 0, 0.3),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.5),
+    0 1px 1px rgba(255, 255, 255, 0.5);
+  overflow: hidden;
+}
+.label-img {
+  width: 100%;
+  height: 100%;
+  background-size: cover;
+  background-position: center;
+  border-radius: 0 0 8px 8px;
+  filter: brightness(0.95);
+  transform: scale(1.08);
+}
+.week-1 { background-image: url(/img/weeks/week1.jpg); }
+.week-2 { background-image: url(/img/weeks/week2.jpg); }
+.week-3 { background-image: url(/img/weeks/week3.jpg); }
+.week-4 { background-image: url(/img/weeks/week4.jpg); }
+.week-5 { background-image: url(/img/weeks/week5.jpg); }
+.week-6 { background-image: url(/img/weeks/week6.jpg); }
+.week-7 { background-image: url(/img/weeks/week7.jpg); }
+.week-8 { background-image: url(/img/weeks/week8.jpg); }
+.week-9 { background-image: url(/img/weeks/week9.jpg); }
+
+.lock-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 80px;
+  color: #fff;
+}
+
+.cartucho-inset {
+  position: absolute;
+  bottom: 0;
+  height: 100px;
+  width: 245px;
+  background-color: var(--snes-light-5);
+  border-radius: 8px 8px 0 0;
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.4);
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  border-bottom: none;
+}
+.cartucho-inset::before {
+  position: absolute;
+  content: "";
+  box-shadow: inset 2px 12px 10px rgba(0, 0, 0, 0.2), 1px 0 0 rgba(255, 255, 255, 0.2), -1px 0 0 rgba(255, 255, 255, 0.2);
+  width: 60px;
+  height: 70px;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* ---------- Console footer (navigation) -------------------------------- */
+.snes-footer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  padding: 0 10px calc(20px + env(safe-area-inset-bottom));
+  overflow: hidden;
+  pointer-events: none;
+}
+.console-front {
+  pointer-events: auto;
+  max-width: 520px;
+  margin: 0 auto;
+  height: 90px;
+  background-color: var(--snes-light-5);
+  border-radius: 8px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  box-shadow: 0 -3px 4px rgba(0, 0, 0, 0.5),
+    inset 1px -2px 1px rgba(255, 255, 255, 0.5),
+    0 6px 8px rgba(255, 255, 255, 0.3),
+    0 12px 0 var(--snes-dark-25);
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  padding-top: 10px;
+}
+.controller-port {
+  position: relative;
+  width: 80px;
+  height: 70px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.port-hole {
+  width: 60px;
+  height: 30px;
+  background-color: var(--snes-darker-20);
+  border-radius: 15px;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.pin-holes {
+  width: 42px;
+  height: 6px;
+  background-image: radial-gradient(circle, #000 40%, transparent 50%);
+  background-size: 6px 6px;
+  opacity: 0.8;
+}
+.plug-connector {
+  position: absolute;
+  top: 100px;
+  width: 60px;
+  height: 30px;
+  background-color: var(--snes-darker-8);
+  border-radius: 15px;
+  z-index: 2;
+  opacity: 0;
+  transform: scale(0.9);
+  transition: all 0.2s ease-out;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  border-top: none;
+  box-shadow: 1px 1px 1px rgba(255, 255, 255, 0.4),
+    inset 0 -5px 1px rgba(0, 0, 0, 0.6),
+    inset 0 -6px 1px 0 rgba(255, 255, 255, 0.4),
+    0 -2px 4px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+.cable-tail {
+  position: absolute;
+  z-index: 1;
+  width: 10px;
+  height: 155px;
+  background-color: var(--snes-darker-15);
+  bottom: -152px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-radius: 4px 4px 0 0;
+  box-shadow: inset 5px 3px 10px rgba(0, 0, 0, 0.7);
+}
+.cable-tail-detail {
+  position: absolute;
+  width: 14px;
+  height: 12px;
+  border-radius: 4px 4px 6px 6px;
+  bottom: 0;
+  background-color: red;
+}
+.label {
+  margin-bottom: 6px;
+  font-family: snes, sans-serif;
+  font-size: 12px;
+  color: #555;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.2);
+  transition: all 0.3s;
+  z-index: 3;
+}
+.plugged-in .plug-connector {
+  top: 24px;
+  opacity: 1;
+  transform: scale(1);
+  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+.plugged-in .port-hole { box-shadow: inset 0 0 10px #000; }
+.plugged-in .label { color: var(--snes-red); text-shadow: 0 0 8px rgba(220, 20, 60, 0.6); transform: translateY(-2px); }
+
+/* ---------- Workout ----------------------------------------------------- */
+.workout {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  justify-content: space-between;
+}
+.workout-top { width: 100%; max-width: 600px; margin-top: 16px; }
+
+.retro-bar {
+  height: 25px;
+  border: 2px solid #fff;
+  border-radius: 2px;
+  background-color: var(--street-yellow);
+  overflow: hidden;
+}
+.retro-bar-fill {
+  height: 100%;
+  width: 0;
+  margin-left: auto; /* fills from the right, like the original "reverse" bar */
+  background-color: var(--street-red);
+  transition: width .25s linear;
+}
+.workout-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.phase {
+  margin-top: 8px;
+  font-size: 28px;
+  text-shadow: 2px 2px 0 #000;
+}
+.phase-run { color: var(--negative); }
+.phase-walk { color: var(--info); }
+.phase-warmup, .phase-cooldown { color: var(--warning); }
+
+.workout-center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+}
+.phase-gif { image-rendering: pixelated; height: auto; }
+.big-timer {
+  font-size: clamp(64px, 22vw, 104px);
+  line-height: 1;
+  text-shadow: 4px 4px 0 #000;
+  font-variant-numeric: tabular-nums;
+}
+.next-up { font-size: 12px; color: #fff; min-height: 1em; }
+.paused-hint { font-size: 11px; color: var(--accent); }
+
+.workout-bottom {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+.skip-btn { font-size: 11px; }
+
+/* SNES controller pad, used as the play/pause (green) and quit (red) keys */
+.pad-card {
+  position: relative;
+  display: grid;
+  background-color: var(--snes-light);
+  min-width: 300px;
+  border-radius: 14px;
+  padding: 8px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  box-shadow: 0 -3px 4px rgba(0, 0, 0, 0.5),
+    inset 1px -2px 1px rgba(255, 255, 255, 0.5),
+    0 12px 0 var(--snes-dark-25);
+}
+.pad-card::before, .pad-card::after {
+  content: "";
+  position: absolute;
+  height: 60px;
+  width: 50px;
+  background-color: var(--snes-darker);
+  border-radius: 10px;
+  z-index: -1;
+  top: -7px;
+}
+.pad-card::before { left: 12px; }
+.pad-card::after { right: 12px; }
+.pad-action {
+  background-color: var(--snes-dark);
+  border-radius: 14px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 16px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.3), 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.btn-holder { transform: rotate(-38deg); display: flex; flex-direction: column; gap: 12px; }
+.btn-wrapper {
+  background-color: var(--snes-light);
+  padding: 6px;
+  border-radius: 100px;
+  display: flex;
+  gap: 25px;
+  box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.3), 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.down { transform: translateX(-9px); }
+.up { transform: translateX(9px); }
+
+.pad-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 100%;
+  border: 0;
+  padding: 0;
+  color: #fff;
+  font-size: 22px;
+  transform: rotate(38deg);
+  --pad-shade: rgba(0, 0, 0, .4);
+  box-shadow: 0.5px 2px 0 var(--pad-shade),
+    -1px -2px 3px rgba(0, 0, 0, 0.5), inset 1px 2px 1px rgba(0, 0, 0, 0.5),
+    inset -0.5px -0.5px 0.5px 0 rgba(0, 0, 0, 0.2),
+    inset 2px 3px 4px rgba(255, 255, 255, 0.2),
+    inset -1px -1px 2px 1px rgba(255, 255, 255, 0.2),
+    1px 3px 0 rgba(255, 255, 255, 0.5),
+    inset -1px -1px 6px 3px rgba(0, 0, 0, 0.2);
+}
+button.pad-btn:active { filter: brightness(.85); }
+.pad-green  { background: var(--snes-green);  --pad-shade: var(--snes-green-15); }
+.pad-blue   { background: var(--snes-blue);   --pad-shade: var(--snes-blue-15); }
+.pad-yellow { background: var(--snes-yellow); --pad-shade: var(--snes-yellow-15); }
+.pad-red    { background: var(--snes-red);    --pad-shade: var(--snes-red-15); }
+
+/* ---------- Complete ---------------------------------------------------- */
+.complete { min-height: 100vh; min-height: 100dvh; justify-content: center; gap: 24px; text-align: center; }
+.share-card { padding: 20px 16px; width: 100%; max-width: 420px; }
+.complete-title { font-size: 30px; margin: 0 0 12px; font-weight: normal; }
+.xp-earned-row { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 28px; }
+.xp-counter { font-size: 28px; text-shadow: 2px 2px 0 #000; animation: xp-pulse 0.6s ease-out; }
+@keyframes xp-pulse {
+  0% { transform: scale(0.5); opacity: 0; }
+  60% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.c-note { margin-top: 10px; line-height: 16px; }
+.continue-btn { font-size: 13px; padding: 12px 24px; }
+
+/* ---------- History ----------------------------------------------------- */
+.history-list { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 10px; }
+.history-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  padding: 12px;
+}
+.history-item .h-title { font-size: 13px; }
+.history-item .h-xp { font-size: 14px; color: var(--accent); text-align: right; }
+.history-item .h-meta { font-size: 10px; color: var(--muted); }
+.badge { font-size: 9px; padding: 2px 6px; border: 2px solid currentColor; justify-self: end; }
+.empty-state { text-align: center; padding: 40px 16px; color: var(--muted); font-size: 12px; line-height: 20px; }
+
+/* ---------- Profile ----------------------------------------------------- */
+.name-form label { display: block; margin-bottom: 8px; }
+.name-row { display: flex; gap: 8px; }
+.retro-input {
+  flex: 1;
+  min-width: 0;
+  background: #000;
+  color: #fff;
+  border: 2px solid #fff;
+  border-radius: 0;
+  padding: 8px 10px;
+  font-size: 16px; /* ≥16px prevents iOS zoom on focus */
+  text-transform: uppercase;
+}
+.stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid #222;
+  font-size: 16px;
+}
+.settings { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.toggle { display: inline-flex; align-items: center; gap: 10px; font-size: 12px; cursor: pointer; }
+.toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.toggle-box {
+  width: 34px;
+  height: 18px;
+  border: 2px solid #fff;
+  position: relative;
+  background: #000;
+}
+.toggle-box::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  background: #777;
+  transition: transform .15s ease, background .15s ease;
+}
+.toggle input:checked + .toggle-box::after { transform: translateX(16px); background: var(--positive); }
+.toggle input:focus-visible + .toggle-box { outline: 2px dashed var(--accent); outline-offset: 3px; }
+
+/* ---------- Dialogs ----------------------------------------------------- */
+.retro-dialog {
+  background-color: var(--panel);
+  color: #fff;
+  border: 2px solid #fff;
+  border-radius: 4px;
+  padding: 0;
+  width: min(400px, calc(100vw - 2 * var(--gutter)));
+  box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.8), 0 8px 32px rgba(0, 0, 0, .9);
+}
+.retro-dialog::backdrop { background: rgba(0, 0, 0, .55); backdrop-filter: blur(4px); }
+.retro-dialog[open] { animation: dlg-in .15s ease-out; }
+@keyframes dlg-in { from { transform: scale(.95); opacity: 0; } to { transform: none; opacity: 1; } }
+
+.dialog-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  text-align: center;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, transparent 100%);
+  border-bottom: 1px solid #222;
+  font-size: 22px;
+}
+.dialog-title { font-size: 20px; text-shadow: 3px 3px 0 #000; }
+.dialog-title-sm { font-size: 12px; text-shadow: 2px 2px 0 #000; }
+.dialog-card-body { padding: 20px 16px; text-align: center; font-size: 12px; line-height: 18px; }
+.dialog-card-actions {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  padding: 12px 16px;
+  background: rgba(0, 0, 0, 0.3);
+  border-top: 1px solid #222;
+}
+
+.day-selection-grid { display: flex; flex-direction: column; gap: 12px; }
+.day-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 18px;
+  font-size: 14px;
+  background: rgba(0, 0, 0, 0.25);
+  text-align: left;
+}
+.day-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5); }
+.day-btn .day-sub { display: block; font-size: 9px; color: var(--muted); margin-top: 4px; letter-spacing: .5px; }
+.day-btn.completed { color: var(--positive); }
+.day-btn.available { color: var(--info); }
+
+.interval-strip {
+  display: flex;
+  height: 14px;
+  margin-bottom: 16px;
+  border: 2px solid #fff;
+  background: #000;
+}
+.interval-strip span { height: 100%; }
+.interval-strip span + span { border-left: 1px solid #000; }
+.seg-warmup, .seg-cooldown { background: var(--warning); }
+.seg-run { background: var(--negative); }
+.seg-walk { background: var(--info); }
+
+.workout-stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.workout-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid #222;
+  padding: 10px;
+  font-size: 14px;
+}
+.reward-line { margin-top: 16px; font-size: 10px; color: var(--accent); }
+.reward-line.repeat { color: var(--warning); }
+
+.quit-text { margin: 12px 0 0; line-height: 16px; }
+
+.help-body { text-align: left; }
+.help-body p { margin: 0; text-align: justify; }
+.help-body hr { border: 0; border-top: 1px solid #333; margin: 16px 0; }
+.help-list { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: step; display: flex; flex-direction: column; gap: 10px; }
+.help-list li { display: flex; gap: 10px; align-items: flex-start; counter-increment: step; }
+.help-list li::before {
+  content: counter(step);
+  flex: 0 0 22px;
+  height: 22px;
+  border: 2px solid var(--accent);
+  color: var(--accent);
+  font-family: star, sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.onboarding-step { min-height: 110px; display: flex; flex-direction: column; justify-content: center; }
+.onboarding-step p { margin: 0; line-height: 20px; }
+.onboarding-title { font-size: 16px; margin-bottom: 14px; text-shadow: 2px 2px 0 #000; }
+.onboarding-dots { display: flex; justify-content: center; gap: 8px; margin-top: 20px; }
+.onboarding-dots span { width: 10px; height: 10px; border: 2px solid #555; transition: all .2s; }
+.onboarding-dots span.active { background: #00e5ff; border-color: #00e5ff; box-shadow: 0 0 6px rgba(0, 229, 255, 0.5); }
+
+/* ---------- Toast & confetti ------------------------------------------- */
+.toast {
+  position: fixed;
+  left: 50%;
+  top: calc(16px + env(safe-area-inset-top));
+  transform: translateX(-50%);
+  z-index: 100;
+  max-width: calc(100vw - 2 * var(--gutter));
+  padding: 10px 14px;
+  background: var(--panel);
+  border: 2px solid currentColor;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .7);
+}
+.toast-info { color: var(--info); }
+.toast-positive { color: var(--positive); }
+.toast-warning { color: var(--warning); }
+.toast-negative { color: var(--negative); }
+
+.confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 90; }

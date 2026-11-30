@@ -1,0 +1,6 @@
+# Caddy reverse proxy with automatic HTTPS. Replace the domain and point its
+# DNS A/AAAA records at the VPS. See docs/deploy.md.
+run.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+}

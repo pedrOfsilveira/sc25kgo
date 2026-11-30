@@ -1,0 +1,9 @@
+.git
+.github
+.claude
+data
+*.db
+*.db-*
+sc25k
+sc25k.exe
+docs

@@ -1,0 +1,247 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+)
+
+// newTestStore opens a fresh database in a temporary directory.
+func newTestStore(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func TestPlanIsValid(t *testing.T) {
+	if err := ValidatePlan(Plan()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidatePlanRejectsBrokenPlans(t *testing.T) {
+	broken := Plan()
+	broken[0].Intervals = append([]Interval{{Run, 60}}, broken[0].Intervals...)
+	if err := ValidatePlan(broken); err == nil {
+		t.Error("expected error for plan not starting with warm-up")
+	}
+	if err := ValidatePlan(Plan()[:26]); err == nil {
+		t.Error("expected error for 26 sessions")
+	}
+	bad := Plan()
+	bad[3].Intervals[1].Duration = 0
+	if err := ValidatePlan(bad); err == nil {
+		t.Error("expected error for zero duration")
+	}
+}
+
+func TestOpenSeedsAllSessions(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	stages, err := s.ListStages(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stages) != 27 {
+		t.Fatalf("got %d stages, want 27", len(stages))
+	}
+	first := stages[0]
+	if first.ID != 1 || first.Week != 1 || first.Day != 1 {
+		t.Errorf("first stage = %+v", first)
+	}
+	// Week 1: 5m warm-up + 8 × (60s + 90s) + 5m cool-down = 30 minutes.
+	if first.TotalSeconds != 1800 || first.RunSeconds != 480 {
+		t.Errorf("week 1 day 1 totals = %d/%d, want 1800/480", first.TotalSeconds, first.RunSeconds)
+	}
+	if last := stages[26]; last.Week != 9 || last.Day != 3 || last.RunSeconds != 1800 {
+		t.Errorf("last stage = %+v", last)
+	}
+
+	st, err := s.GetStage(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Intervals) != 18 || st.Intervals[0].Type != Warmup || st.Intervals[17].Type != Cooldown {
+		t.Errorf("week 1 day 1 intervals = %+v", st.Intervals)
+	}
+}
+
+func TestReopenIsIdempotent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	ctx := context.Background()
+
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecordRun(ctx, RunInput{StageID: 1, Status: StatusCompleted, ElapsedSeconds: 1800}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	s, err = Open(ctx, path)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer s.Close()
+
+	stages, _ := s.ListStages(ctx)
+	if len(stages) != 27 {
+		t.Errorf("got %d stages after reopen, want 27", len(stages))
+	}
+	runs, _ := s.ListRuns(ctx, 10)
+	if len(runs) != 1 {
+		t.Errorf("got %d runs after reopen, want 1 (history must survive re-seed)", len(runs))
+	}
+}
+
+func TestGetStageNotFound(t *testing.T) {
+	s := newTestStore(t)
+	if _, err := s.GetStage(context.Background(), 99); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestReward(t *testing.T) {
+	tests := []struct {
+		name     string
+		week     int
+		day      int
+		status   string
+		progress float64
+		repeat   bool
+		want     int
+	}{
+		{"first completion", 1, 1, StatusCompleted, 1, false, 115},
+		{"repeat completion", 1, 1, StatusCompleted, 1, true, 57},
+		{"last session", 9, 3, StatusCompleted, 1, false, 205},
+		{"cancel halfway", 1, 1, StatusCanceled, 0.5, false, 28},
+		{"cancel repeat halfway", 1, 1, StatusCanceled, 0.5, true, 14},
+		{"cancel at start", 1, 1, StatusCanceled, 0, false, 0},
+		{"cancel progress clamped", 1, 1, StatusCanceled, 3, false, 57},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Reward(tt.week, tt.day, tt.status, tt.progress, tt.repeat); got != tt.want {
+				t.Errorf("Reward = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRecordRunRulesAndProgress(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	// Canceled halfway through week 1 day 1: partial XP, not completed.
+	r, err := s.RecordRun(ctx, RunInput{StageID: 1, Status: StatusCanceled, CompletedSeconds: 900, ElapsedSeconds: 950})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.XPEarned != 28 || r.Progress != 0.5 || r.IsRepeat {
+		t.Errorf("canceled run = %+v", r)
+	}
+
+	p, _ := s.GetProgress(ctx)
+	if p.CompletedCount != 0 || p.NextStage == nil || p.NextStage.ID != 1 || p.Profile.XP != 28 {
+		t.Errorf("progress after cancel = %+v", p)
+	}
+
+	// First completion: full XP, client-reported seconds are ignored.
+	r, err = s.RecordRun(ctx, RunInput{StageID: 1, Status: StatusCompleted, CompletedSeconds: 5, ElapsedSeconds: 1810})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.XPEarned != 115 || r.Progress != 1 || r.CompletedSeconds != 1800 || r.IsRepeat {
+		t.Errorf("first completion = %+v", r)
+	}
+
+	// Repeat: half XP, progress unchanged.
+	r, err = s.RecordRun(ctx, RunInput{StageID: 1, Status: StatusCompleted, ElapsedSeconds: 1800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.XPEarned != 57 || !r.IsRepeat {
+		t.Errorf("repeat completion = %+v", r)
+	}
+
+	p, _ = s.GetProgress(ctx)
+	if p.CompletedCount != 1 || p.NextStage == nil || p.NextStage.ID != 2 {
+		t.Errorf("progress after completion = %+v", p)
+	}
+	if p.Profile.XP != 28+115+57 || p.TotalRuns != 3 {
+		t.Errorf("xp/runs = %d/%d", p.Profile.XP, p.TotalRuns)
+	}
+
+	runs, _ := s.ListRuns(ctx, 10)
+	if len(runs) != 3 || runs[0].ID != r.ID {
+		t.Errorf("history not newest first: %+v", runs)
+	}
+}
+
+func TestRecordRunAllDoneHasNoNextStage(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	for id := 1; id <= 27; id++ {
+		if _, err := s.RecordRun(ctx, RunInput{StageID: id, Status: StatusCompleted}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := s.GetProgress(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.NextStage != nil || p.CompletedCount != 27 {
+		t.Errorf("progress = %+v", p)
+	}
+}
+
+func TestRecordRunValidation(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	cases := []RunInput{
+		{StageID: 1, Status: "done"},
+		{StageID: 1, Status: StatusCompleted, ElapsedSeconds: -1},
+		{StageID: 1, Status: StatusCanceled, CompletedSeconds: -5},
+		{StageID: 0, Status: StatusCompleted},
+	}
+	for _, in := range cases {
+		var ve *ValidationError
+		if _, err := s.RecordRun(ctx, in); !errors.As(err, &ve) {
+			t.Errorf("RecordRun(%+v) err = %v, want ValidationError", in, err)
+		}
+	}
+	if _, err := s.RecordRun(ctx, RunInput{StageID: 404, Status: StatusCompleted}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown stage err = %v, want ErrNotFound", err)
+	}
+	p, _ := s.GetProfile(ctx)
+	if p.XP != 0 {
+		t.Errorf("xp changed by invalid runs: %d", p.XP)
+	}
+}
+
+func TestUpdateProfile(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	name, off := "  speedy  ", false
+	p, err := s.UpdateProfile(ctx, ProfilePatch{Name: &name, SoundEnabled: &off})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Name != "SPEEDY" || p.SoundEnabled || !p.VibrationEnabled {
+		t.Errorf("profile = %+v", p)
+	}
+
+	empty := "   "
+	var ve *ValidationError
+	if _, err := s.UpdateProfile(ctx, ProfilePatch{Name: &empty}); !errors.As(err, &ve) {
+		t.Errorf("empty name err = %v, want ValidationError", err)
+	}
+}

@@ -1,0 +1,35 @@
+# systemd unit for running SC25K on a VPS. See docs/deploy.md.
+#
+#   sudo cp deploy/sc25k.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now sc25k
+
+[Unit]
+Description=SC25K Couch to 5K
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/sc25k -addr 127.0.0.1:8080 -db /var/lib/sc25k/sc25k.db
+# Optional: put SC25K_PASSWORD=... in this file (chmod 600).
+EnvironmentFile=-/etc/sc25k.env
+Environment=SC25K_LOG_FORMAT=json
+
+DynamicUser=yes
+StateDirectory=sc25k
+Restart=on-failure
+RestartSec=2
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=multi-user.target

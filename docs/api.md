@@ -1,0 +1,161 @@
+# SC25K HTTP API
+
+All endpoints speak JSON. Errors always look like:
+
+```json
+{ "error": "human readable message" }
+```
+
+| Status | Meaning |
+| ------ | ------- |
+| 400    | Invalid input (bad id, unknown field, failed validation) |
+| 401    | `SC25K_PASSWORD` is set and the request has no/incorrect Basic Auth |
+| 404    | Unknown stage or endpoint |
+| 500    | Unexpected server error (details are only in the server log) |
+
+Request bodies must be a single JSON object (max 4 KB); unknown fields are
+rejected. Timestamps are RFC 3339 UTC strings.
+
+---
+
+## `GET /healthz`
+
+Process and database health. Never requires authentication.
+
+```json
+{ "status": "ok", "database": "ok" }
+```
+
+Returns `503` when the database is unreachable.
+
+## `GET /api/stages`
+
+All 27 sessions ordered by week and day.
+
+```json
+[
+  {
+    "id": 1, "week": 1, "day": 1,
+    "name": "Week 1 Day 1",
+    "summary": "Run 60s, walk 90s ×8",
+    "totalSeconds": 1800,
+    "runSeconds": 480,
+    "xp": 115
+  }
+]
+```
+
+`xp` is what a first completion is worth. Stage ids are stable:
+`id = (week - 1) * 3 + day`.
+
+## `GET /api/stages/{id}`
+
+One session plus its intervals in execution order. Interval `type` is one of
+`warmup`, `walk`, `run`, `cooldown`; `duration` is in seconds.
+
+```json
+{
+  "id": 13, "week": 5, "day": 1, "name": "Week 5 Day 1",
+  "summary": "Run 5m, walk 3m ×2, run 5m",
+  "totalSeconds": 2340, "runSeconds": 900, "xp": 155,
+  "intervals": [
+    { "type": "warmup", "duration": 300 },
+    { "type": "run", "duration": 300 },
+    { "type": "walk", "duration": 180 }
+  ]
+}
+```
+
+## `GET /api/progress`
+
+Everything the home screen needs.
+
+```json
+{
+  "profile": { "name": "RUNNER", "xp": 145, "soundEnabled": true, "vibrationEnabled": true, "createdAt": "2026-11-30T05:00:00Z" },
+  "completedStageIds": [1],
+  "completedCount": 1,
+  "totalCount": 27,
+  "nextStage": { "id": 2, "week": 1, "day": 2, "...": "..." },
+  "totalRuns": 2,
+  "totalRunSeconds": 2700
+}
+```
+
+`nextStage` is the first session (by week/day) never completed, or `null`
+when the whole program is done.
+
+## `GET /api/runs?limit=50`
+
+Run history, newest first. `limit` is 1–500 (default 50).
+
+```json
+[
+  {
+    "id": 2,
+    "stage": { "id": 2, "week": 1, "day": 2, "...": "..." },
+    "status": "canceled",
+    "completedSeconds": 900,
+    "elapsedSeconds": 900,
+    "progress": 0.5,
+    "isRepeat": false,
+    "xpEarned": 30,
+    "createdAt": "2026-11-30T05:21:10Z"
+  }
+]
+```
+
+## `POST /api/runs`
+
+Record a finished or abandoned workout.
+
+```json
+{
+  "stageId": 2,
+  "status": "completed",
+  "completedSeconds": 1800,
+  "elapsedSeconds": 1834
+}
+```
+
+| Field              | Notes |
+| ------------------ | ----- |
+| `stageId`          | Required, 1–27. |
+| `status`           | `"completed"` or `"canceled"`. |
+| `completedSeconds` | Seconds of the plan actually done. Ignored for `completed` (the full session counts); clamped to the session length for `canceled`. |
+| `elapsedSeconds`   | Wall-clock time spent moving, pauses excluded. 0 – 21600. |
+
+The server decides the reward (see `internal/store/rewards.go`):
+
+| Case                 | XP |
+| -------------------- | -- |
+| First completion     | `100 + 10·week + 5·day` |
+| Repeat completion    | half of the above |
+| Canceled             | `floor(XP that completing would pay × progress ÷ 2)` |
+
+A session counts as cleared once it has at least one `completed` run. The run
+insert and the XP update happen in one transaction.
+
+Response `201`:
+
+```json
+{ "run": { "id": 3, "xpEarned": 120, "isRepeat": false, "...": "..." },
+  "profile": { "name": "RUNNER", "xp": 265, "...": "..." } }
+```
+
+## `GET /api/profile`
+
+```json
+{ "name": "RUNNER", "xp": 265, "soundEnabled": true, "vibrationEnabled": true, "createdAt": "..." }
+```
+
+## `PATCH /api/profile`
+
+Any subset of:
+
+```json
+{ "name": "pedro", "soundEnabled": false, "vibrationEnabled": true }
+```
+
+`name` is trimmed, upper-cased and must be 1–24 characters. Returns the
+updated profile.

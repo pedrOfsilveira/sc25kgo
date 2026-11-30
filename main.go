@@ -1,98 +1,125 @@
+// Command sc25k is a self-hosted Couch to 5K web app: one binary that serves
+// the UI and a small JSON API backed by a SQLite file.
+//
+// Configuration (flags override environment variables):
+//
+//	-addr / SC25K_ADDR       listen address           (default ":8080"; PORT is honoured too)
+//	-db   / SC25K_DB         SQLite database file     (default "data/sc25k.db")
+//	SC25K_PASSWORD           enable HTTP Basic Auth   (any username, this password)
+//	SC25K_DEV_STATIC         serve UI from this dir   (development only)
+//	SC25K_LOG_FORMAT         "text" (default) or "json"
 package main
 
 import (
-	"database/sql"
-	"log"
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"log/slog"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/pedrOfsilveira/sc25kgo/internal/server"
+	"github.com/pedrOfsilveira/sc25kgo/internal/store"
+	"github.com/pedrOfsilveira/sc25kgo/web"
 )
 
+// version is set at build time: go build -ldflags "-X main.version=v1.0.0"
+var version = "dev"
+
 func main() {
-	conn, err := sql.Open("sqlite3", "file:sc25k.db?_foreign_keys=on")
+	if err := run(); err != nil {
+		slog.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	addr := flag.String("addr", defaultAddr(), "listen address")
+	dbPath := flag.String("db", env("SC25K_DB", "data/sc25k.db"), "SQLite database file")
+	showVersion := flag.Bool("version", false, "print version and exit")
+	flag.Parse()
+
+	if *showVersion {
+		fmt.Println(version)
+		return nil
+	}
+
+	logger := newLogger()
+	slog.SetDefault(logger)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	st, err := store.Open(ctx, *dbPath)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
-	defer conn.Close()
+	defer st.Close()
 
-	if err := conn.Ping(); err != nil {
-		log.Fatal(err)
-	}
-
-	var foreignKeysEnabled bool
-
-	if err := conn.QueryRow(
-		"PRAGMA foreign_keys;",
-	).Scan(&foreignKeysEnabled); err != nil {
-		log.Fatal(err)
+	var static fs.FS = web.Static()
+	if dir := os.Getenv("SC25K_DEV_STATIC"); dir != "" {
+		static = os.DirFS(dir)
+		logger.Warn("serving UI from disk (development mode)", "dir", dir)
 	}
 
-	if !foreignKeysEnabled {
-		log.Fatal("SQLite foreign keys are disabled")
+	password := os.Getenv("SC25K_PASSWORD")
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           server.New(st, server.Options{Password: password, Static: static, Logger: logger}),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
-	db := &Database{
-		conn: conn,
+	errc := make(chan error, 1)
+	go func() {
+		logger.Info("listening", "addr", *addr, "db", *dbPath, "version", version, "auth", password != "")
+		errc <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	case <-ctx.Done():
+		logger.Info("shutting down")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("shutdown: %w", err)
+		}
 	}
+	return nil
+}
 
-	app := &App{
-		DB: db,
+// defaultAddr prefers SC25K_ADDR, then PORT (set by Fly.io and most PaaS).
+func defaultAddr() string {
+	if v := os.Getenv("SC25K_ADDR"); v != "" {
+		return v
 	}
-
-	err = db.CreateTables()
-	if err != nil {
-		log.Fatal(err)
+	if p := os.Getenv("PORT"); p != "" {
+		return ":" + p
 	}
+	return ":8080"
+}
 
-	log.Println("database is ready")
-
-	// stage, err := NewStage(1, 1, "Week 1 Day 1")
-	// if err != nil {
-	// 	log.Fatal(err)
-	// }
-
-	// err = db.CreateStage(stage)
-	// if err != nil {
-	// 	log.Fatal(err)
-	// }
-
-	// stages, err := db.GetStages()
-	// log.Println(stages)
-
-	// stage, err := db.GetStage(1)
-	// if err != nil {
-	// 	log.Fatal(err)
-	// }
-	// log.Println(stage)
-
-	// completion, err := newCompletion(1, 1, 100, "path/to/file")
-	// if err != nil {
-	// 	log.Fatal(err)
-	// }
-
-	// err = db.CompleteStage(completion)
-	// if err != nil {
-	// 	log.Fatal(err)
-	// }
-
-	// log.Println(completion)
-
-	// completedStages, err := db.GetCompletedStages()
-	// if err != nil {
-	// 	log.Fatal(err)
-	// }
-
-	// log.Println(completedStages)
-
-	// cycles, err := db.GetCyclesByStageID(1)
-	// if err != nil {
-	// 	log.Fatal(err)
-	// }
-
-	// log.Println(cycles)
-
-	err = http.ListenAndServe(":8080", app.Routes())
-	if err != nil {
-		log.Fatal(err)
+func env(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
 	}
+	return fallback
+}
+
+func newLogger() *slog.Logger {
+	if os.Getenv("SC25K_LOG_FORMAT") == "json" {
+		return slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	}
+	return slog.New(slog.NewTextHandler(os.Stdout, nil))
 }

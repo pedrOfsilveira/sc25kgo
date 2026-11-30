@@ -1,122 +1,109 @@
-# SC25K Go Goals
+# SC25K Go — goals and roadmap
 
 ## Product goal
 
-Build a lightweight Couch to 5K app that is fast to start, simple to use, and easy
-to maintain.
+A lightweight Couch to 5K app that is fast to start, simple to use, and easy to
+maintain. It keeps the retro SNES look of the original
+[SC25K](https://github.com/pedrOfsilveira/sc25k) but replaces Quasar/Vue +
+Supabase with **one small Go binary + one SQLite file** you can self-host on a
+VPS or Fly.io.
 
-The first release should do one thing well: guide a runner through the complete
+The first release does one thing well: guide a runner through the complete
 9-week, 27-session C25K program and remember their progress.
 
 ## Principles
 
-- Ship one small Go binary with embedded static assets.
-- Use SQLite for local persistence.
-- Prefer the Go standard library and small dependencies.
-- Use plain HTML, CSS, and minimal JavaScript; do not add a SPA framework.
-- Keep the app usable on a phone and avoid unnecessary network requests.
+- Ship one small Go binary with embedded migrations, seed data and web assets.
+- Use SQLite (pure-Go driver, no CGO) for persistence.
+- Prefer the Go standard library (`net/http` routing, `log/slog`, `embed`).
+- Plain HTML, CSS and vanilla JavaScript; no SPA framework, no build step.
+- Usable on a phone, no third-party network requests (fonts/images are local).
 - Add features only when they improve the core run experience.
 
-## Current state
+## Architecture decisions (from the Supabase version)
 
-- [x] Go HTTP server using Chi
-- [x] SQLite schema for users, stages, intervals, and completions
-- [x] Stage list and stage detail queries
-- [x] Basic completion and user queries
-- [x] Three sample stages with interval data
+| Supabase version            | Go version                                     |
+| --------------------------- | ---------------------------------------------- |
+| Supabase Postgres + RLS     | SQLite file, single local profile              |
+| Supabase Auth (accounts)    | None for the MVP; optional HTTP Basic Auth (`SC25K_PASSWORD`) when exposed on the internet |
+| Supabase Storage (photos)   | Deferred (no photo evidence in the MVP)        |
+| Plan in `src/data/treinos.js` | Plan in Go (`internal/store/plan.go`), seeded into SQLite at startup |
+| Random XP on the client     | Deterministic XP computed on the server        |
+| Quasar components / SCSS    | Hand-written CSS ported from the original styles |
+| Vercel                      | Docker image → Fly.io (volume) or VPS (systemd + Caddy) |
 
-These pieces are prototypes, not finished API features. Completion currently uses a
-hard-coded user, photo, and XP value; XP is not added to the user; completed stages
-are not user-scoped; and the user detail route is misspelled.
+## Phase 0 — make the core reliable ✅
 
-## Next: make the core reliable
+- [x] Fix `/api/usser/{id}`; consistent JSON errors (`400`/`404`/`500`).
+- [x] JSON field names, empty arrays as `[]`.
+- [x] Transactional run recording with server-side rewards.
+- [x] SQLite foreign keys and uniqueness/order constraints.
+- [x] Replace the checked-in development database with embedded, versioned
+      migrations and idempotent seed data.
+- [x] Graceful shutdown, server timeouts, env-based configuration.
+- [x] Pure-Go SQLite driver (`modernc.org/sqlite`) so builds need no C compiler.
+- [x] Drop Chi in favour of the Go 1.22+ `net/http` pattern router.
 
-- [x] Fix `/api/usser/{id}` to `/api/users/{id}`.
-- [x] Return `400` for invalid input, `404` for missing records, and consistent JSON errors for server failures.
-- [x] Add JSON field names to API models and return empty arrays as `[]`, not `null`.
-- [x] Remove hard-coded completion values; decode and validate request data.
-- [x] Make stage completion transactional and calculate rewards on the server.
-- [x] Scope completion history and progress to the active user.
-- [x] Enable SQLite foreign keys and add uniqueness/order constraints.
-- [ ] Replace the checked-in development database with repeatable schema migrations and idempotent seed data.
-- [ ] Add graceful shutdown, server timeouts, and environment-based address/database configuration.
-
-## MVP: complete workout loop
+## Phase 1 — MVP: complete workout loop ✅ (first implementation)
 
 ### Training plan
 
-- [ ] Seed all 9 weeks and 27 sessions of the C25K plan.
-- [ ] Store every warm-up, walk, run, and cool-down interval in execution order.
-- [ ] Validate that seeded workouts have valid interval types and durations.
-- [ ] Show session duration and interval summary before a run starts.
+- [x] Seed all 9 weeks / 27 sessions (same plan as the original app).
+- [x] Store every warm-up, walk, run and cool-down interval in order.
+- [x] Validate the plan (types, durations, warm-up first, cool-down last) in tests.
+- [x] Show session duration and interval summary before a run starts.
 
 ### Run experience
 
-- [ ] Add a responsive home screen showing weeks, sessions, and progress.
-- [ ] Add a workout screen with the current interval, countdown, next interval, and
-      total progress.
-- [ ] Support start, pause, resume, skip warm-up, and cancel.
-- [ ] Keep the timer correct when the browser is backgrounded by deriving remaining
-      time from timestamps rather than counting ticks.
-- [ ] Add optional sound and vibration cues with a mute setting.
-- [ ] Confirm before abandoning an active workout.
+- [x] Home screen with the cartridge grid, today's mission and XP.
+- [x] Workout screen: current interval, countdown, next interval, total progress.
+- [x] Start, pause, resume, skip warm-up and cancel (with confirmation).
+- [x] Timer derived from timestamps, so backgrounding/reloading keeps it right.
+- [x] Sound and vibration cues with toggles; screen wake lock while running.
 
 ### Progress
 
-- [ ] Use one local profile for the MVP; no sign-up or authentication required.
-- [ ] Record completed and canceled runs with elapsed time and completion percentage.
-- [ ] Award full XP for a first completion, 50% XP for repeats, and proportional XP
-      for canceled runs.
-- [ ] Update XP and insert the run record in one database transaction.
-- [ ] Show the next recommended session and a simple run history.
-- [ ] Allow completed sessions to be repeated without changing program progress.
+- [x] One local profile; no sign-up.
+- [x] Record completed and canceled runs with elapsed time and progress.
+- [x] Full XP on first completion, 50% on repeats, partial XP on cancel.
+- [x] XP update + run insert in one transaction.
+- [x] Next recommended session and run history ("MEMORY").
+- [x] Weeks unlock when the previous week is complete; repeats allowed.
+- [x] Runs that fail to save (offline) are queued in the browser and retried.
 
-## API target
+## API
 
-- [x] `GET /api/stages` — list sessions
-- [x] `GET /api/stages/{id}` — get a session and its intervals
-- [ ] `GET /api/progress` — get profile, next session, XP, and completion summary
-- [ ] `GET /api/runs` — list run history
-- [ ] `POST /api/stages/{id}/complete` — record a validated run result
-- [ ] `PATCH /api/profile` — update the local display name and preferences
-- [ ] `GET /healthz` — report process and database health
+| Method | Path                | Purpose                                   |
+| ------ | ------------------- | ----------------------------------------- |
+| GET    | `/healthz`          | Process + database health                 |
+| GET    | `/api/stages`       | All 27 sessions with durations            |
+| GET    | `/api/stages/{id}`  | One session and its intervals             |
+| GET    | `/api/progress`     | Profile, next session, completion summary |
+| GET    | `/api/runs`         | Run history (newest first)                |
+| POST   | `/api/runs`         | Record a completed or canceled run        |
+| GET    | `/api/profile`      | Profile and preferences                   |
+| PATCH  | `/api/profile`      | Update name / sound / vibration           |
 
-The current `/api/users` endpoints are not part of the single-profile MVP. Remove
-them unless multi-user support becomes an explicit requirement.
+Full details in [docs/api.md](docs/api.md).
 
-## Quality and release
+## Phase 2 — quality and release (next)
 
-- [ ] Add database tests using a temporary SQLite database.
-- [ ] Add handler tests with `httptest` for success, validation, and not-found cases.
-- [ ] Test reward rules, repeat runs, canceled runs, and transaction rollback.
-- [ ] Run `go test ./...`, `go vet ./...`, and a production build in CI.
-- [ ] Embed versioned migrations, seed data, and web assets with `go:embed`.
-- [ ] Ensure the app starts with an empty database and requires no manual setup.
-- [ ] Keep the release artifact to one executable plus one writable database file.
-- [ ] Document local development, configuration, backup, and upgrade steps.
+- [x] Store tests on a temporary SQLite database (seed, rewards, repeats, cancel).
+- [x] Handler tests with `httptest` (success, validation, not-found, auth).
+- [ ] Transaction rollback test (inject a failing statement).
+- [ ] CI: `go vet ./...`, `go test ./...`, `docker build` on every push.
+- [ ] Browser smoke test of the workout loop (Playwright or manual checklist).
+- [x] Dockerfile, `fly.toml`, systemd unit and backup notes.
+- [ ] Tagged releases with prebuilt binaries (linux/amd64, linux/arm64).
 
-## Definition of MVP done
+## Phase 3 — nice to have, from the original app
 
-- A new install automatically contains all 27 sessions.
-- A runner can complete an entire guided workout from a phone.
-- Closing or backgrounding the page does not corrupt the timer or progress.
-- Completion, repeat, cancellation, and XP rules are deterministic and tested.
-- Progress survives a restart and identifies the correct next session.
-- The app builds and runs as a single small Go service with embedded web assets.
+Reconsider only once the 27-session journey is reliable and in use:
 
-## Deliberately deferred
-
-These features from the original SC25K are not required for the lightweight first
-release:
-
-- Accounts, password recovery, and cloud sync
-- Global rankings and social features
-- Shop, offers, and XP purchases
-- Avatars and photo uploads
-- Badges, confetti, and shareable cards
-- Push notifications and analytics
-- Advanced offline/background sync
-- Multiple languages
-
-Reconsider deferred features only after the core 27-session journey is reliable and
-people are using it.
+- [ ] PWA: service worker for offline shell (manifest already shipped).
+- [ ] Share card (canvas image of the "MISSION COMPLETE" screen).
+- [ ] Photo evidence stored on disk (`SC25K_DATA_DIR/uploads`), resized client-side.
+- [ ] Multiple profiles on one instance (family use) — would bring back users
+      and a simple session cookie login.
+- [ ] Badges, ranking, shop.
+- [ ] Multiple languages (pt-BR / en).

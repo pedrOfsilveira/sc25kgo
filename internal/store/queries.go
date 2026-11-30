@@ -1,0 +1,345 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+)
+
+// StageSummary is a session without its intervals.
+type StageSummary struct {
+	ID           int    `json:"id"`
+	Week         int    `json:"week"`
+	Day          int    `json:"day"`
+	Name         string `json:"name"`
+	Summary      string `json:"summary"`
+	TotalSeconds int    `json:"totalSeconds"`
+	RunSeconds   int    `json:"runSeconds"`
+	XP           int    `json:"xp"` // XP for a first completion
+}
+
+// Stage is a session with its intervals in execution order.
+type Stage struct {
+	StageSummary
+	Intervals []Interval `json:"intervals"`
+}
+
+// Profile is the local runner.
+type Profile struct {
+	Name             string `json:"name"`
+	XP               int    `json:"xp"`
+	SoundEnabled     bool   `json:"soundEnabled"`
+	VibrationEnabled bool   `json:"vibrationEnabled"`
+	CreatedAt        string `json:"createdAt"`
+}
+
+// ProfilePatch holds the optional fields of a profile update.
+type ProfilePatch struct {
+	Name             *string `json:"name"`
+	SoundEnabled     *bool   `json:"soundEnabled"`
+	VibrationEnabled *bool   `json:"vibrationEnabled"`
+}
+
+// RunInput is what the client reports when a workout ends.
+type RunInput struct {
+	StageID          int    `json:"stageId"`
+	Status           string `json:"status"`           // "completed" or "canceled"
+	CompletedSeconds int    `json:"completedSeconds"` // plan seconds done (ignored for completed)
+	ElapsedSeconds   int    `json:"elapsedSeconds"`   // wall-clock seconds, pauses excluded
+}
+
+// RunRecord is a stored run.
+type RunRecord struct {
+	ID               int          `json:"id"`
+	Stage            StageSummary `json:"stage"`
+	Status           string       `json:"status"`
+	CompletedSeconds int          `json:"completedSeconds"`
+	ElapsedSeconds   int          `json:"elapsedSeconds"`
+	Progress         float64      `json:"progress"`
+	IsRepeat         bool         `json:"isRepeat"`
+	XPEarned         int          `json:"xpEarned"`
+	CreatedAt        string       `json:"createdAt"`
+}
+
+// Progress summarises where the runner is in the program.
+type Progress struct {
+	Profile           Profile       `json:"profile"`
+	CompletedStageIDs []int         `json:"completedStageIds"`
+	CompletedCount    int           `json:"completedCount"`
+	TotalCount        int           `json:"totalCount"`
+	NextStage         *StageSummary `json:"nextStage"` // null when every session is done
+	TotalRuns         int           `json:"totalRuns"`
+	TotalRunSeconds   int           `json:"totalRunSeconds"` // elapsed time of all runs
+}
+
+// maxElapsed guards against garbage input (a run longer than 6 hours).
+const maxElapsed = 6 * 60 * 60
+
+const stageSummarySelect = `
+	SELECT s.id, s.week, s.day, s.name, s.summary,
+	       COALESCE(SUM(c.duration), 0),
+	       COALESCE(SUM(CASE WHEN c.type = 'run' THEN c.duration END), 0)
+	FROM stages s
+	LEFT JOIN stage_cycles c ON c.stage_id = s.id`
+
+type scanner interface{ Scan(dest ...any) error }
+
+func scanStageSummary(row scanner) (StageSummary, error) {
+	var st StageSummary
+	err := row.Scan(&st.ID, &st.Week, &st.Day, &st.Name, &st.Summary, &st.TotalSeconds, &st.RunSeconds)
+	st.XP = StageXP(st.Week, st.Day)
+	return st, err
+}
+
+// ListStages returns all sessions ordered by week and day.
+func (s *Store) ListStages(ctx context.Context) ([]StageSummary, error) {
+	rows, err := s.db.QueryContext(ctx, stageSummarySelect+`
+		GROUP BY s.id ORDER BY s.week, s.day`)
+	if err != nil {
+		return nil, fmt.Errorf("list stages: %w", err)
+	}
+	defer rows.Close()
+
+	stages := []StageSummary{}
+	for rows.Next() {
+		st, err := scanStageSummary(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan stage: %w", err)
+		}
+		stages = append(stages, st)
+	}
+	return stages, rows.Err()
+}
+
+// GetStage returns one session with its intervals, or ErrNotFound.
+func (s *Store) GetStage(ctx context.Context, id int) (Stage, error) {
+	sum, err := scanStageSummary(s.db.QueryRowContext(ctx, stageSummarySelect+`
+		WHERE s.id = ? GROUP BY s.id`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Stage{}, ErrNotFound
+	}
+	if err != nil {
+		return Stage{}, fmt.Errorf("get stage %d: %w", id, err)
+	}
+
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT type, duration FROM stage_cycles WHERE stage_id = ? ORDER BY position", id)
+	if err != nil {
+		return Stage{}, fmt.Errorf("get cycles of stage %d: %w", id, err)
+	}
+	defer rows.Close()
+
+	stage := Stage{StageSummary: sum, Intervals: []Interval{}}
+	for rows.Next() {
+		var iv Interval
+		if err := rows.Scan(&iv.Type, &iv.Duration); err != nil {
+			return Stage{}, fmt.Errorf("scan cycle: %w", err)
+		}
+		stage.Intervals = append(stage.Intervals, iv)
+	}
+	return stage, rows.Err()
+}
+
+// GetProfile returns the local profile.
+func (s *Store) GetProfile(ctx context.Context) (Profile, error) {
+	return getProfile(ctx, s.db)
+}
+
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func getProfile(ctx context.Context, q querier) (Profile, error) {
+	var p Profile
+	err := q.QueryRowContext(ctx, `
+		SELECT name, xp, sound_enabled, vibration_enabled, created_at
+		FROM profile WHERE id = 1`,
+	).Scan(&p.Name, &p.XP, &p.SoundEnabled, &p.VibrationEnabled, &p.CreatedAt)
+	if err != nil {
+		return Profile{}, fmt.Errorf("get profile: %w", err)
+	}
+	return p, nil
+}
+
+// UpdateProfile applies the non-nil fields of patch and returns the result.
+func (s *Store) UpdateProfile(ctx context.Context, patch ProfilePatch) (Profile, error) {
+	if patch.Name != nil {
+		name := strings.ToUpper(strings.TrimSpace(*patch.Name))
+		if n := utf8.RuneCountInString(name); n < 1 || n > 24 {
+			return Profile{}, invalid("name must be 1 to 24 characters")
+		}
+		patch.Name = &name
+	}
+
+	var p Profile
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE profile SET
+				name              = COALESCE(?, name),
+				sound_enabled     = COALESCE(?, sound_enabled),
+				vibration_enabled = COALESCE(?, vibration_enabled)
+			WHERE id = 1`,
+			patch.Name, patch.SoundEnabled, patch.VibrationEnabled,
+		); err != nil {
+			return fmt.Errorf("update profile: %w", err)
+		}
+		var err error
+		p, err = getProfile(ctx, tx)
+		return err
+	})
+	return p, err
+}
+
+// RecordRun validates a finished workout, computes its reward and stores it.
+// The run insert and the XP update happen in a single transaction.
+func (s *Store) RecordRun(ctx context.Context, in RunInput) (RunRecord, error) {
+	if in.Status != StatusCompleted && in.Status != StatusCanceled {
+		return RunRecord{}, invalid(`status must be "completed" or "canceled"`)
+	}
+	if in.ElapsedSeconds < 0 || in.ElapsedSeconds > maxElapsed {
+		return RunRecord{}, invalid("elapsedSeconds must be between 0 and %d", maxElapsed)
+	}
+	if in.CompletedSeconds < 0 {
+		return RunRecord{}, invalid("completedSeconds must not be negative")
+	}
+	if in.StageID <= 0 {
+		return RunRecord{}, invalid("stageId is required")
+	}
+
+	stage, err := s.GetStage(ctx, in.StageID)
+	if err != nil {
+		return RunRecord{}, err
+	}
+
+	// The server, not the client, decides how much of the plan was done.
+	completed := min(in.CompletedSeconds, stage.TotalSeconds)
+	if in.Status == StatusCompleted {
+		completed = stage.TotalSeconds
+	}
+	progress := float64(completed) / float64(stage.TotalSeconds)
+
+	rec := RunRecord{
+		Stage:            stage.StageSummary,
+		Status:           in.Status,
+		CompletedSeconds: completed,
+		ElapsedSeconds:   in.ElapsedSeconds,
+		Progress:         progress,
+	}
+
+	err = s.inTx(ctx, func(tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS (SELECT 1 FROM runs WHERE stage_id = ? AND status = 'completed')`,
+			stage.ID,
+		).Scan(&rec.IsRepeat); err != nil {
+			return fmt.Errorf("check repeat: %w", err)
+		}
+		rec.XPEarned = Reward(stage.Week, stage.Day, in.Status, progress, rec.IsRepeat)
+
+		if err := tx.QueryRowContext(ctx, `
+			INSERT INTO runs (stage_id, status, completed_seconds, elapsed_seconds,
+			                  progress, is_repeat, xp_earned)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+			RETURNING id, created_at`,
+			stage.ID, rec.Status, rec.CompletedSeconds, rec.ElapsedSeconds,
+			rec.Progress, rec.IsRepeat, rec.XPEarned,
+		).Scan(&rec.ID, &rec.CreatedAt); err != nil {
+			return fmt.Errorf("insert run: %w", err)
+		}
+
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE profile SET xp = xp + ? WHERE id = 1", rec.XPEarned); err != nil {
+			return fmt.Errorf("add xp: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return RunRecord{}, err
+	}
+	return rec, nil
+}
+
+// ListRuns returns the most recent runs, newest first.
+func (s *Store) ListRuns(ctx context.Context, limit int) ([]RunRecord, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT r.id, r.status, r.completed_seconds, r.elapsed_seconds, r.progress,
+		       r.is_repeat, r.xp_earned, r.created_at,
+		       s.id, s.week, s.day, s.name, s.summary,
+		       (SELECT COALESCE(SUM(duration), 0) FROM stage_cycles WHERE stage_id = s.id),
+		       (SELECT COALESCE(SUM(duration), 0) FROM stage_cycles WHERE stage_id = s.id AND type = 'run')
+		FROM runs r JOIN stages s ON s.id = r.stage_id
+		ORDER BY r.created_at DESC, r.id DESC
+		LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list runs: %w", err)
+	}
+	defer rows.Close()
+
+	runs := []RunRecord{}
+	for rows.Next() {
+		var r RunRecord
+		if err := rows.Scan(&r.ID, &r.Status, &r.CompletedSeconds, &r.ElapsedSeconds, &r.Progress,
+			&r.IsRepeat, &r.XPEarned, &r.CreatedAt,
+			&r.Stage.ID, &r.Stage.Week, &r.Stage.Day, &r.Stage.Name, &r.Stage.Summary,
+			&r.Stage.TotalSeconds, &r.Stage.RunSeconds,
+		); err != nil {
+			return nil, fmt.Errorf("scan run: %w", err)
+		}
+		r.Stage.XP = StageXP(r.Stage.Week, r.Stage.Day)
+		runs = append(runs, r)
+	}
+	return runs, rows.Err()
+}
+
+// GetProgress returns the profile, completed sessions and the next session.
+func (s *Store) GetProgress(ctx context.Context) (Progress, error) {
+	p := Progress{CompletedStageIDs: []int{}}
+
+	var err error
+	if p.Profile, err = s.GetProfile(ctx); err != nil {
+		return Progress{}, err
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT DISTINCT stage_id FROM runs WHERE status = 'completed' ORDER BY stage_id`)
+	if err != nil {
+		return Progress{}, fmt.Errorf("completed stages: %w", err)
+	}
+	done := map[int]bool{}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return Progress{}, fmt.Errorf("scan completed stage: %w", err)
+		}
+		done[id] = true
+		p.CompletedStageIDs = append(p.CompletedStageIDs, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return Progress{}, err
+	}
+	p.CompletedCount = len(p.CompletedStageIDs)
+
+	if err := s.db.QueryRowContext(ctx,
+		"SELECT COUNT(*), COALESCE(SUM(elapsed_seconds), 0) FROM runs",
+	).Scan(&p.TotalRuns, &p.TotalRunSeconds); err != nil {
+		return Progress{}, fmt.Errorf("run totals: %w", err)
+	}
+
+	stages, err := s.ListStages(ctx)
+	if err != nil {
+		return Progress{}, err
+	}
+	p.TotalCount = len(stages)
+	for _, st := range stages {
+		if !done[st.ID] {
+			st := st
+			p.NextStage = &st
+			break
+		}
+	}
+	return p, nil
+}

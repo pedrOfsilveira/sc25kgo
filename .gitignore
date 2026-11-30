@@ -1,3 +1,15 @@
-tmp/build-errors.log
-tmp/main.exe
-tmp/
+# Local databases (the app creates data/sc25k.db on first start)
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Build output
+/sc25k
+/sc25k.exe
+/dist/
+
+# Editor / tooling
+.vscode/
+.idea/
+.claude/

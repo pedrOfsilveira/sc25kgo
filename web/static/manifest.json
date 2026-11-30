@@ -1,0 +1,14 @@
+{
+  "name": "SC25K — Super Couch to 5K",
+  "short_name": "SC25K",
+  "description": "Retro Couch to 5K trainer.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#12121e",
+  "theme_color": "#090a0f",
+  "icons": [
+    { "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512x512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

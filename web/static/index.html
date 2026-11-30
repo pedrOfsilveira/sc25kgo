@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090a0f">
+  <meta name="description" content="Retro Couch to 5K trainer. Self-hosted.">
+  <title>SC25K</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png">
+  <link rel="apple-touch-icon" href="/icons/apple-icon-180x180.png">
+  <link rel="preload" href="/fonts/street.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/app.js" defer></script>
+</head>
+<body>
+  <div class="star-background" aria-hidden="true">
+    <div class="stars" id="stars-small"></div>
+    <div class="stars stars-medium" id="stars-medium"></div>
+    <div class="stars stars-big" id="stars-big"></div>
+  </div>
+
+  <main id="app">
+    <!-- HOME: stage select ------------------------------------------------ -->
+    <section id="view-home" class="view">
+      <button id="help-btn" class="border-btn help-btn alien-font" type="button" aria-label="Help">?</button>
+
+      <h1 class="select street-font snes-blink">SELECT STAGE</h1>
+
+      <div class="mission-row">
+        <button id="mission-card" class="retro-panel mission-card" type="button">
+          <span class="alien-font mission-label">TODAY'S MISSION</span>
+          <span id="mission" class="star-font mission-value">LOADING…</span>
+        </button>
+        <div class="retro-panel mission-card">
+          <span class="alien-font mission-label">EXPERIENCE</span>
+          <span id="xp-total" class="star-font mission-value">0 XP</span>
+        </div>
+      </div>
+
+      <div id="cartridges" class="cartuchos-grid" aria-label="Weeks"></div>
+
+      <div class="select select-end street-font snes-blink">THE END FOR NOW</div>
+    </section>
+
+    <!-- HISTORY ("memory card") ------------------------------------------ -->
+    <section id="view-history" class="view" hidden>
+      <h1 class="page-title star-font">MEMORY CARD</h1>
+      <div id="history-list" class="history-list"></div>
+    </section>
+
+    <!-- PROFILE ----------------------------------------------------------- -->
+    <section id="view-profile" class="view" hidden>
+      <h1 class="page-title star-font">PLAYER 1</h1>
+
+      <form id="name-form" class="retro-panel panel-body name-form">
+        <label for="name-input" class="alien-font caption">NAME</label>
+        <div class="name-row">
+          <input id="name-input" class="retro-input snes-font" maxlength="24" autocomplete="off" required>
+          <button class="border-btn alien-font text-accent" type="submit">SAVE</button>
+        </div>
+      </form>
+
+      <div class="retro-panel panel-body stats-grid">
+        <div class="stat"><span class="alien-font caption">TOTAL XP</span><span id="stat-xp" class="star-font text-accent">0</span></div>
+        <div class="stat"><span class="alien-font caption">CLEARED</span><span id="stat-cleared" class="star-font">0/27</span></div>
+        <div class="stat"><span class="alien-font caption">RUNS</span><span id="stat-runs" class="star-font">0</span></div>
+        <div class="stat"><span class="alien-font caption">TIME MOVING</span><span id="stat-time" class="star-font">0M</span></div>
+      </div>
+
+      <div class="retro-panel panel-body settings">
+        <label class="toggle alien-font"><input type="checkbox" id="opt-sound"><span class="toggle-box"></span> SOUND</label>
+        <label class="toggle alien-font"><input type="checkbox" id="opt-vibration"><span class="toggle-box"></span> VIBRATION</label>
+        <button id="replay-tutorial" class="border-btn alien-font text-info" type="button">REPLAY TUTORIAL</button>
+      </div>
+    </section>
+
+    <!-- WORKOUT ----------------------------------------------------------- -->
+    <section id="view-workout" class="view workout" hidden>
+      <div class="workout-top">
+        <div class="retro-bar" role="progressbar" aria-label="Workout progress" aria-valuemin="0" aria-valuemax="100">
+          <div id="bar-fill" class="retro-bar-fill"></div>
+        </div>
+        <div class="workout-meta alien-font">
+          <span id="w-title">WEEK 1 · DAY 1</span>
+          <span id="w-step">1/1</span>
+        </div>
+        <div id="w-phase" class="street-font phase snes-blink">WARM UP!</div>
+      </div>
+
+      <div class="workout-center">
+        <img id="w-gif" class="phase-gif" alt="" width="60" height="60">
+        <div id="w-timer" class="street-font big-timer" aria-live="off">00:00</div>
+        <div id="w-next" class="alien-font next-up"></div>
+        <div id="w-left" class="alien-font caption"></div>
+        <div id="w-paused" class="alien-font paused-hint snes-blink">PRESS START</div>
+      </div>
+
+      <div class="workout-bottom">
+        <button id="skip-warmup" class="border-btn alien-font text-warning skip-btn" type="button" hidden>&#187; SKIP WARMUP</button>
+        <div class="pad-card">
+          <div class="pad-action">
+            <div class="btn-holder">
+              <div class="btn-wrapper down">
+                <button id="btn-play" class="pad-btn pad-green" type="button" aria-label="Start"></button>
+                <span class="pad-btn pad-blue" aria-hidden="true"></span>
+              </div>
+              <div class="btn-wrapper up">
+                <span class="pad-btn pad-yellow" aria-hidden="true"></span>
+                <button id="btn-stop" class="pad-btn pad-red" type="button" aria-label="Quit workout"></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- COMPLETE ---------------------------------------------------------- -->
+    <section id="view-complete" class="view complete" hidden>
+      <div class="retro-panel share-card">
+        <h2 class="street-font text-warning snes-blink complete-title">MISSION COMPLETE!</h2>
+        <div class="xp-earned-row">
+          <span id="c-star" class="text-accent"></span>
+          <span id="c-xp" class="star-font text-accent xp-counter">+0 XP</span>
+        </div>
+        <div id="c-stage" class="alien-font caption"></div>
+        <div id="c-note" class="alien-font caption c-note"></div>
+      </div>
+      <button id="c-continue" class="border-btn alien-font text-accent continue-btn" type="button">CONTINUE</button>
+    </section>
+  </main>
+
+  <!-- Console-style navigation (hidden during a workout) -->
+  <nav id="console" class="snes-footer" aria-label="Main">
+    <div class="console-front">
+      <button class="controller-port plugged-in" type="button" data-view="home">
+        <span class="label">START</span>
+        <span class="port-hole"><span class="pin-holes"></span></span>
+        <span class="plug-connector"><span class="cable-tail"></span></span>
+      </button>
+      <button class="controller-port" type="button" data-view="history">
+        <span class="label">MEMORY</span>
+        <span class="port-hole"><span class="pin-holes"></span></span>
+        <span class="plug-connector"><span class="cable-tail"></span></span>
+      </button>
+      <button class="controller-port" type="button" data-view="profile">
+        <span class="label">PROFILE</span>
+        <span class="port-hole"><span class="pin-holes"></span></span>
+        <span class="plug-connector"><span class="cable-tail"><span class="cable-tail-detail"></span></span></span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Dialogs -------------------------------------------------------------- -->
+  <dialog id="dlg-day" class="retro-dialog">
+    <div class="dialog-card-header">
+      <div>
+        <div id="day-title" class="star-font text-accent dialog-title">CHOOSE AN ADVENTURE</div>
+        <div class="alien-font caption">SELECT DAY 1, 2 OR 3</div>
+      </div>
+    </div>
+    <div id="day-buttons" class="dialog-card-body day-selection-grid"></div>
+    <div class="dialog-card-actions">
+      <button class="border-btn alien-font text-info" type="button" data-close>CANCEL</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-summary" class="retro-dialog">
+    <div class="dialog-card-header">
+      <div>
+        <div id="sum-title" class="star-font text-accent dialog-title"></div>
+        <div class="alien-font caption">WORKOUT OVERVIEW</div>
+      </div>
+    </div>
+    <div class="dialog-card-body">
+      <div id="sum-strip" class="interval-strip" aria-hidden="true"></div>
+      <div class="workout-stats-grid">
+        <div class="workout-stat"><span class="alien-font caption">TOTAL TIME</span><span id="sum-total" class="star-font"></span></div>
+        <div class="workout-stat"><span class="alien-font caption">RUN CYCLES</span><span id="sum-cycles" class="star-font text-negative"></span></div>
+        <div class="workout-stat"><span class="alien-font caption">RUNNING</span><span id="sum-run" class="star-font text-negative"></span></div>
+        <div class="workout-stat"><span class="alien-font caption">WALKING</span><span id="sum-walk" class="star-font text-info"></span></div>
+        <div class="workout-stat"><span class="alien-font caption">WARM UP</span><span id="sum-warm" class="star-font text-warning"></span></div>
+        <div class="workout-stat"><span class="alien-font caption">COOL DOWN</span><span id="sum-cool" class="star-font text-warning"></span></div>
+      </div>
+      <div id="sum-reward" class="alien-font reward-line"></div>
+    </div>
+    <div class="dialog-card-actions">
+      <button class="border-btn alien-font text-info" type="button" data-close>CANCEL</button>
+      <button id="sum-start" class="border-btn alien-font text-accent" type="button">START RUN</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-quit" class="retro-dialog">
+    <div class="dialog-card-header">
+      <span class="text-negative snes-blink" data-icon="warning"></span>
+      <div class="star-font text-negative dialog-title">WARNING!</div>
+    </div>
+    <div class="dialog-card-body">
+      <div class="alien-font">DO YOU WANT TO GIVE UP?</div>
+      <p class="alien-font caption quit-text">PROGRESS WILL BE SAVED AS <span class="text-negative star-font">INCOMPLETE</span>.</p>
+      <p class="alien-font caption quit-text">YOU'LL EARN PARTIAL XP BASED ON PROGRESS. YOU CAN RETRY THIS DAY ANYTIME.</p>
+    </div>
+    <div class="dialog-card-actions">
+      <button id="quit-no" class="border-btn alien-font text-positive" type="button">NO</button>
+      <button id="quit-yes" class="border-btn alien-font text-negative" type="button">YES</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-help" class="retro-dialog">
+    <div class="dialog-card-header">
+      <span class="text-accent snes-blink" data-icon="help"></span>
+      <div class="alien-font text-accent dialog-title-sm">WHAT IS C25K?</div>
+    </div>
+    <div class="dialog-card-body help-body">
+      <p class="alien-font">COUCH TO 5K (C25K) IS A BEGINNER PROGRAM THAT BUILDS YOU FROM WALK/RUN INTERVALS TO RUNNING 5K CONSISTENTLY.</p>
+      <hr>
+      <div class="alien-font caption">HOW THIS APP WORKS</div>
+      <ol class="help-list alien-font">
+        <li>SELECT A WEEK (STAGE) AND PICK DAY 1/2/3.</li>
+        <li>FOLLOW THE TIMER: RUN / WALK / WARM UP / COOL DOWN.</li>
+        <li>FINISH THE SESSION TO CLEAR THE DAY AND EARN XP.</li>
+        <li>CLEARING ALL 3 DAYS UNLOCKS THE NEXT WEEK.</li>
+        <li>REPEATS EARN 50% XP. QUITTING EARNS PARTIAL XP.</li>
+        <li>CHECK YOUR RUNS IN MEMORY AND YOUR STATS IN PROFILE.</li>
+      </ol>
+    </div>
+    <div class="dialog-card-actions">
+      <button class="border-btn alien-font text-info" type="button" data-close>CLOSE</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-onboarding" class="retro-dialog">
+    <div class="dialog-card-header">
+      <div class="alien-font text-accent dialog-title-sm">WELCOME, RUNNER!</div>
+    </div>
+    <div class="dialog-card-body">
+      <div class="onboarding-step" data-step="1">
+        <div class="star-font text-accent onboarding-title">WHAT IS THIS?</div>
+        <p class="alien-font">SC25K IS A RETRO COUCH-TO-5K PROGRAM. IT TAKES YOU FROM ZERO TO RUNNING 5KM THROUGH 9 WEEKS OF WALK/RUN INTERVALS.</p>
+      </div>
+      <div class="onboarding-step" data-step="2" hidden>
+        <div class="star-font text-accent onboarding-title">HOW TO PLAY</div>
+        <p class="alien-font">SELECT A WEEK, PICK A DAY AND FOLLOW THE TIMER. COMPLETE 3 DAYS PER WEEK TO UNLOCK THE NEXT STAGE.</p>
+      </div>
+      <div class="onboarding-step" data-step="3" hidden>
+        <div class="star-font text-accent onboarding-title">XP &amp; MEMORY</div>
+        <p class="alien-font">EVERY RUN EARNS XP. YOUR SAVES LIVE ON YOUR OWN SERVER, SO PROGRESS FOLLOWS YOU TO ANY DEVICE.</p>
+      </div>
+      <div class="onboarding-dots"><span></span><span></span><span></span></div>
+    </div>
+    <div class="dialog-card-actions">
+      <button id="ob-back" class="border-btn alien-font text-muted" type="button" hidden>BACK</button>
+      <button id="ob-next" class="border-btn alien-font text-accent" type="button">NEXT</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast alien-font" role="status" aria-live="polite" hidden></div>
+  <canvas id="confetti" class="confetti" aria-hidden="true"></canvas>
+</body>
+</html>

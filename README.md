@@ -1,11 +1,133 @@
-# sc25kgo
+# SC25K Go
 
-a work-in-progress remake of [SC25K](https://github.com/pedrofsilveira/sc25k).
+A retro, SNES-styled **Couch to 5K** trainer you host yourself.
 
-the backend is written in Go.
+It is the Go rewrite of [SC25K](https://github.com/pedrOfsilveira/sc25k): same
+cartridge UI and 9-week / 27-session program, but instead of Quasar + Supabase
+it is **one ~12 MB binary and one SQLite file**. No accounts, no cloud
+services, no build step for the front-end.
 
-the frontend intentionally avoids relying on a large SPA framework.
+```
+┌──────────── sc25k (single Go binary) ─────────────┐
+│  web/static (embedded)   HTML · CSS · vanilla JS   │
+│  internal/server         net/http routes + JSON    │
+│  internal/store          SQLite, migrations, plan  │
+└───────────────────────────┬────────────────────────┘
+                            │
+                     data/sc25k.db
+```
 
-i got tired of SPA shenanigans and wanted to build a lighter version instead.
+## Features
 
-this project is still under active development and is not yet complete.
+- Full C25K plan (9 weeks × 3 days), seeded automatically on first start.
+- Guided workout: countdown per interval, next interval, total progress bar,
+  sound + vibration cues, screen wake lock, skip warm-up, pause and quit.
+- The timer is derived from timestamps, so locking the phone, switching apps or
+  reloading the page never makes it drift; an interrupted workout is restored.
+- XP: full reward on first clear, 50 % on repeats, partial XP when quitting.
+  Weeks unlock when the previous week is cleared.
+- Run history ("MEMORY CARD") and a profile page with stats and settings.
+- Runs that can't reach the server (no signal mid-park) are queued on the phone
+  and synced automatically later.
+- Optional password (HTTP Basic Auth) for when it is on the internet.
+
+## Quick start
+
+Requirements: [Go 1.26+](https://go.dev/dl/). No C compiler needed.
+
+```sh
+go run .
+# → open http://localhost:8080
+```
+
+The database is created at `data/sc25k.db`. Delete that file to start over.
+
+Build a release binary:
+
+```sh
+go build -trimpath -ldflags "-s -w" -o sc25k .
+./sc25k -addr :8080 -db /path/to/sc25k.db
+```
+
+Cross-compile for a Linux VPS from Windows (PowerShell):
+
+```powershell
+$env:GOOS="linux"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"; go build -trimpath -ldflags "-s -w" -o sc25k .
+```
+
+## Configuration
+
+Flags override environment variables.
+
+| Flag      | Environment          | Default          | Description |
+| --------- | -------------------- | ---------------- | ----------- |
+| `-addr`   | `SC25K_ADDR`, `PORT` | `:8080`          | Listen address. `PORT` (Fly.io, PaaS) is used when `SC25K_ADDR` is unset. |
+| `-db`     | `SC25K_DB`           | `data/sc25k.db`  | SQLite file. The directory is created if missing. |
+|           | `SC25K_PASSWORD`     | *(empty)*        | Enables HTTP Basic Auth for everything except `/healthz`. Any username works. |
+|           | `SC25K_LOG_FORMAT`   | `text`           | `json` for structured logs. |
+|           | `SC25K_DEV_STATIC`   | *(empty)*        | Serve the UI from this directory instead of the embedded copy (e.g. `web/static`), so front-end edits need only a browser refresh. |
+| `-version`|                      |                  | Print the version and exit. |
+
+## Development
+
+```sh
+go vet ./...
+go test ./...                               # store + HTTP tests on temp databases
+SC25K_DEV_STATIC=web/static go run .        # live-edit the UI
+```
+
+PowerShell: `$env:SC25K_DEV_STATIC="web/static"; go run .`
+
+### Project layout
+
+```
+main.go                     config, logging, HTTP server, graceful shutdown
+internal/store/
+  store.go                  open DB, run migrations, seed the plan
+  migrations/0001_init.sql  schema (append new NNNN_*.sql files, never edit old ones)
+  plan.go                   the 27 C25K sessions + validation
+  rewards.go                XP rules
+  queries.go                stages, runs, progress, profile
+internal/server/
+  server.go                 routes, static files, middleware (auth, CSP, logs)
+  handlers.go               JSON handlers
+web/
+  embed.go                  go:embed of web/static
+  static/                   index.html, css/app.css, js/app.js, fonts, images
+deploy/                     systemd unit and Caddyfile for a VPS
+docs/                       API reference and deployment guide
+goals.md                    roadmap and design decisions
+```
+
+### Changing the training plan
+
+Edit `internal/store/plan.go`. The plan is re-seeded on every start (session
+ids are stable: `id = (week-1)*3 + day`), and `go test ./...` validates it.
+Run history is never touched by the seed.
+
+### Changing the schema
+
+Add `internal/store/migrations/0002_something.sql`. Migrations run in order at
+startup, each in a transaction, and are recorded in `schema_migrations`.
+
+## Deployment
+
+See **[docs/deploy.md](docs/deploy.md)** for Fly.io and VPS (systemd + Caddy)
+instructions, backups and upgrades. In short:
+
+```sh
+fly launch --no-deploy --copy-config
+fly volumes create sc25k_data --size 1
+fly secrets set SC25K_PASSWORD='a-long-password'
+fly deploy
+```
+
+## API
+
+JSON over HTTP, documented in **[docs/api.md](docs/api.md)**.
+
+## Credits
+
+UI, artwork, fonts and training plan come from the original
+[SC25K](https://github.com/pedrOfsilveira/sc25k). MIT licensed — see
+[LICENSE](LICENSE).

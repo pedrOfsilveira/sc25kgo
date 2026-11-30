@@ -1,0 +1,148 @@
+# Deploying SC25K
+
+SC25K is one process plus one SQLite file. Anything that can run a Linux
+binary or a container and keep a file on disk can host it. Two tested paths:
+
+- **[Fly.io](#flyio)** — container + persistent volume, HTTPS included.
+- **[Your own VPS](#vps-systemd--caddy)** — binary + systemd + Caddy for HTTPS.
+
+> **Set a password when the app is on the internet.** There are no accounts:
+> anyone who can open the URL can log runs. `SC25K_PASSWORD` turns on HTTP
+> Basic Auth (any username + that password); the browser remembers it.
+
+---
+
+## Fly.io
+
+Prerequisites: [`flyctl`](https://fly.io/docs/flyctl/install/) and `fly auth login`.
+
+```sh
+# 1. Create the app from the bundled fly.toml (choose a unique name when asked)
+fly launch --no-deploy --copy-config
+
+# 2. Persistent storage for the database (same region as the app)
+fly volumes create sc25k_data --size 1
+
+# 3. Protect it
+fly secrets set SC25K_PASSWORD='a-long-random-password'
+
+# 4. Ship it
+fly deploy
+fly open
+```
+
+Notes:
+
+- Keep **one machine**. SQLite lives on a single volume; `fly scale count 1`.
+  The machine stops when idle and starts on the next request
+  (`auto_stop_machines`), which keeps it in the free/cheapest tier.
+- Health checks hit `/healthz`.
+- Logs: `fly logs` (JSON, one line per API request).
+- Shell into the machine: `fly ssh console` (the DB is at `/data/sc25k.db`).
+
+### Backups on Fly
+
+Fly takes daily volume snapshots (kept 5 days by default):
+`fly volumes snapshots list sc25k_data`. For an extra copy on your machine:
+
+```sh
+fly ssh sftp get /data/sc25k.db ./sc25k-backup.db
+```
+
+For a fully consistent copy while the app is running, see
+[Backups](#backups) below (the image has no shell tools, so stop the app first
+or copy the `-wal` file too).
+
+---
+
+## VPS (systemd + Caddy)
+
+Tested on Debian/Ubuntu; any systemd distro works.
+
+### 1. Build and copy the binary
+
+From your machine (PowerShell):
+
+```powershell
+$env:GOOS="linux"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
+go build -trimpath -ldflags "-s -w" -o sc25k .
+scp sc25k deploy/sc25k.service deploy/Caddyfile user@your-vps:~
+```
+
+Use `GOARCH=arm64` for ARM servers (Oracle Ampere, Hetzner CAX, Raspberry Pi).
+
+### 2. Install the service
+
+```sh
+sudo install -m 755 ~/sc25k /usr/local/bin/sc25k
+sudo cp ~/sc25k.service /etc/systemd/system/
+
+# optional but recommended: password
+echo "SC25K_PASSWORD=a-long-random-password" | sudo tee /etc/sc25k.env
+sudo chmod 600 /etc/sc25k.env
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now sc25k
+curl -s localhost:8080/healthz      # {"database":"ok","status":"ok"}
+```
+
+The unit uses `DynamicUser` + `StateDirectory`, so the database lives in
+`/var/lib/sc25k/sc25k.db` owned by a throw-away system user, and the process
+can't write anywhere else.
+
+### 3. HTTPS with Caddy
+
+Point a DNS record (e.g. `run.example.com`) at the VPS, then:
+
+```sh
+sudo apt install caddy
+sudo cp ~/Caddyfile /etc/caddy/Caddyfile     # edit the domain first
+sudo systemctl reload caddy
+```
+
+Caddy obtains and renews the TLS certificate automatically. The app only
+listens on `127.0.0.1:8080`, so it is reachable only through Caddy.
+
+### Docker instead of systemd
+
+```sh
+docker build -t sc25k .
+docker run -d --name sc25k --restart unless-stopped \
+  -p 127.0.0.1:8080:8080 -v sc25k-data:/data \
+  -e SC25K_PASSWORD='a-long-random-password' sc25k
+```
+
+---
+
+## Backups
+
+The whole state is the SQLite database. The app runs it in WAL mode, so a
+plain `cp` of a live database can miss recent writes. Safe options:
+
+```sh
+# online, consistent copy (needs the sqlite3 CLI)
+sqlite3 /var/lib/sc25k/sc25k.db ".backup '/root/backups/sc25k-$(date +%F).db'"
+
+# or: stop, copy, start
+sudo systemctl stop sc25k && sudo cp /var/lib/sc25k/sc25k.db ~/sc25k.db && sudo systemctl start sc25k
+```
+
+A daily cron entry for the first option:
+
+```cron
+15 3 * * * sqlite3 /var/lib/sc25k/sc25k.db ".backup '/root/backups/sc25k-$(date +\%F).db'" && find /root/backups -name 'sc25k-*.db' -mtime +30 -delete
+```
+
+To restore: stop the service, replace the file (delete any `-wal`/`-shm` next
+to it), start the service.
+
+## Upgrades
+
+1. Back up the database.
+2. Replace the binary (`sudo install -m 755 sc25k /usr/local/bin/sc25k`) or
+   `fly deploy`.
+3. Restart (`sudo systemctl restart sc25k`).
+
+Schema migrations and plan updates are applied automatically at startup, inside
+transactions. If a migration fails the app refuses to start and leaves the
+database unchanged — check `journalctl -u sc25k` / `fly logs`.

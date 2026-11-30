@@ -1,0 +1,40 @@
+# Fly.io configuration. See docs/deploy.md for the full walkthrough.
+#
+#   fly launch --no-deploy --copy-config      # pick your own app name
+#   fly volumes create sc25k_data --size 1    # 1 GB is plenty
+#   fly secrets set SC25K_PASSWORD='choose-a-long-password'
+#   fly deploy
+
+app = "sc25k"            # change to a globally unique name
+primary_region = "gru"   # São Paulo; pick the region closest to you
+
+[build]
+
+[env]
+  SC25K_DB = "/data/sc25k.db"
+  SC25K_LOG_FORMAT = "json"
+  PORT = "8080"
+
+[[mounts]]
+  source = "sc25k_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # SQLite lives on one volume, so run exactly one machine. It can sleep when
+  # idle and wakes up on the next request (cold start is well under a second).
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
