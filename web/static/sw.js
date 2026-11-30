@@ -12,11 +12,12 @@
  *
  * Bump CACHE when the precache list changes; old caches are deleted on activate.
  */
-const CACHE = 'sc25k-v1';
+const CACHE = 'sc25k-v2';
 
 const PRECACHE = [
   '/',
   '/css/app.css',
+  '/js/i18n.js',
   '/js/app.js',
   '/manifest.json',
   '/fonts/snes.ttf',

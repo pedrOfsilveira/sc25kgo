@@ -121,6 +121,7 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
+	before := s.badgesOrNil(r)
 	run, err := s.store.RecordRun(r.Context(), in)
 	if err != nil {
 		s.fail(w, r, err)
@@ -131,7 +132,43 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	respondJSON(w, http.StatusCreated, map[string]any{"run": run, "profile": profile})
+	respondJSON(w, http.StatusCreated, map[string]any{
+		"run":       run,
+		"profile":   profile,
+		"newBadges": s.newBadges(r, before),
+	})
+}
+
+func (s *Server) handleBadges(w http.ResponseWriter, r *http.Request) {
+	badges, err := s.store.Badges(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	respondJSON(w, http.StatusOK, badges)
+}
+
+// badgesOrNil snapshots badges before a change. Badges are a bonus: if they
+// can't be computed the request still succeeds, just without "newBadges".
+func (s *Server) badgesOrNil(r *http.Request) []store.Badge {
+	b, err := s.store.Badges(r.Context())
+	if err != nil {
+		s.log.Error("compute badges", "err", err)
+		return nil
+	}
+	return b
+}
+
+// newBadges returns the ids unlocked since the before snapshot.
+func (s *Server) newBadges(r *http.Request, before []store.Badge) []string {
+	if before == nil {
+		return []string{}
+	}
+	after := s.badgesOrNil(r)
+	if after == nil {
+		return []string{}
+	}
+	return store.NewlyUnlocked(before, after)
 }
 
 func (s *Server) handleGetProfile(w http.ResponseWriter, r *http.Request) {

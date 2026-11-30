@@ -2,13 +2,14 @@
  * SC25K front-end — vanilla JS, no build step.
  *
  * Sections:
- *   1. Helpers (DOM, formatting, storage, icons)
+ *   1. Helpers (DOM, i18n, formatting, storage, icons)
  *   2. API client
  *   3. App state + data loading
- *   4. Views: home, history, profile
+ *   4. Views: home, history, profile (+ trophies)
  *   5. Workout engine (timestamp based timer)
- *   6. Feedback: sound, vibration, wake lock, confetti, toast
- *   7. Dialogs and boot
+ *   6. Finishing a run: save, photo, share card, offline queue
+ *   7. Feedback: sound, vibration, wake lock, confetti, toast
+ *   8. Dialogs and boot
  *
  * The timer never counts ticks. It stores how many milliseconds were spent
  * running (`activeMs`) plus the timestamp the current running stretch began
@@ -22,6 +23,7 @@
   // ===================================================================== 1.
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+  const SVG_NS = 'http://www.w3.org/2000/svg';
 
   function el(tag, attrs = {}, children = []) {
     const node = document.createElement(tag);
@@ -37,62 +39,6 @@
     }
     return node;
   }
-
-  // Material icon paths (24×24 viewBox).
-  const ICONS = {
-    play: 'M8 5v14l11-7z',
-    pause: 'M6 19h4V5H6v14zm8-14v14h4V5h-4z',
-    stop: 'M6 6h12v12H6z',
-    lock: 'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z',
-    check: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z',
-    bolt: 'M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z',
-    warning: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z',
-    help: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.79 4 4c0 .88-.36 1.68-.93 2.25z',
-    camera: 'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z',
-    share: 'M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z',
-    stars: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zm4.24 16L12 15.45 7.77 18l1.12-4.81-3.73-3.23 4.92-.42L12 5l1.92 4.53 4.92.42-3.73 3.23L16.23 18z',
-  };
-
-  function icon(name) {
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('class', 'icon');
-    svg.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', ICONS[name]);
-    svg.append(path);
-    return svg;
-  }
-
-  /** 75 → "01:15" */
-  function clock(totalSeconds) {
-    const s = Math.max(0, Math.ceil(totalSeconds));
-    const m = Math.floor(s / 60);
-    return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-  }
-
-  /** 90 → "1.5M", 45 → "45S" */
-  function shortDuration(seconds) {
-    if (seconds < 60) return `${seconds}S`;
-    const m = Math.round((seconds / 60) * 10) / 10;
-    return `${m}M`;
-  }
-
-  /** 4500 → "1H 15M" */
-  function longDuration(seconds) {
-    const h = Math.floor(seconds / 3600);
-    const m = Math.round((seconds % 3600) / 60);
-    return h > 0 ? `${h}H ${m}M` : `${m}M`;
-  }
-
-  const minutes = (seconds) => `${Math.round((seconds / 60) * 10) / 10} MIN`;
-
-  const PHASE = {
-    warmup: { title: 'WARM UP!', label: 'WARM UP', gif: '/img/warmup.gif', size: 60 },
-    run: { title: 'RUN!', label: 'RUN', gif: '/img/run.gif', size: 140 },
-    walk: { title: 'REST!', label: 'WALK', gif: '/img/eskeleto.gif', size: 60 },
-    cooldown: { title: 'CHILL!', label: 'COOL DOWN', gif: '/img/cooldown.gif', size: 60 },
-  };
 
   // localStorage wrapper that never throws (private mode, quota, etc.).
   const local = {
@@ -114,6 +60,132 @@
     workout: 'sc25k.workout',   // active workout (survives reloads)
     pending: 'sc25k.pending',   // runs that failed to reach the server
     onboarded: 'sc25k.onboarded',
+    lang: 'sc25k.lang',
+  };
+
+  // --- i18n (strings live in i18n.js) -------------------------------------
+  const STRINGS = window.SC25K_I18N;
+  let lang = detectLang();
+
+  function detectLang() {
+    const saved = local.get(KEYS.lang);
+    if (saved && STRINGS[saved]) return saved;
+    return (navigator.language || 'en').toLowerCase().startsWith('pt') ? 'pt' : 'en';
+  }
+
+  // The pixel fonts have no accented glyphs: "ação" → "acao".
+  const stripAccents = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+  /** Translates key, filling {placeholders} from vars. */
+  function t(key, vars = {}) {
+    const raw = STRINGS[lang]?.[key] ?? STRINGS.en[key] ?? key;
+    return stripAccents(raw.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? '')));
+  }
+
+  const locale = () => (lang === 'pt' ? 'pt-BR' : 'en');
+  const weekDay = (w, d) => t('weekDay', { w, d });
+
+  /** Server session summaries are English; translate the few words used. */
+  function summaryText(s) {
+    if (lang !== 'pt') return s;
+    return s.replace('Victory run:', 'Corrida da vitoria:')
+      .replace(/\bRun\b/g, 'Corra').replace(/\brun\b/g, 'corra')
+      .replace(/\bwalk\b/g, 'caminhe').replace(/non-stop/g, 'sem parar');
+  }
+
+  function applyI18n() {
+    document.documentElement.lang = locale();
+    $$('[data-i18n]').forEach((n) => { n.textContent = t(n.dataset.i18n); });
+    $$('[data-i18n-aria]').forEach((n) => n.setAttribute('aria-label', t(n.dataset.i18nAria)));
+    $('#lang-btn').textContent = t('languageName');
+    $('#c-share').replaceChildren(icon('share'), ` ${t('share')}`);
+  }
+
+  function formatDate(d) {
+    return d.toLocaleDateString(locale(), { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
+  }
+
+  // --- Icons (Material paths, 24×24 viewBox) ------------------------------
+  const ICONS = {
+    play: 'M8 5v14l11-7z',
+    pause: 'M6 19h4V5H6v14zm8-14v14h4V5h-4z',
+    stop: 'M6 6h12v12H6z',
+    lock: 'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z',
+    check: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z',
+    bolt: 'M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z',
+    warning: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z',
+    help: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.79 4 4c0 .88-.36 1.68-.93 2.25z',
+    camera: 'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z',
+    share: 'M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z',
+    stars: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zm4.24 16L12 15.45 7.77 18l1.12-4.81-3.73-3.23 4.92-.42L12 5l1.92 4.53 4.92.42-3.73 3.23L16.23 18z',
+  };
+
+  function svgEl(tag, attrs) {
+    const n = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    return n;
+  }
+
+  function icon(name) {
+    const svg = svgEl('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' });
+    svg.append(svgEl('path', { d: ICONS[name] }));
+    return svg;
+  }
+
+  // Ribbon colour pairs for the trophy medals, one per badge (in API order).
+  const RIBBONS = [
+    ['#bb192b', '#1454b4'], ['#14875a', '#d3ad31'], ['#f44336', '#ff9800'], ['#7b1fa2', '#00bcd4'],
+    ['#1454b4', '#c9cace'], ['#d3ad31', '#bb192b'], ['#00bcd4', '#14875a'], ['#ff9800', '#7b1fa2'],
+    ['#ffd54f', '#1454b4'], ['#4caf50', '#bb192b'], ['#bb192b', '#ffd54f'],
+  ];
+
+  /** A small medal: two ribbon tails, a gold disc and a star. */
+  function medal(index) {
+    const [a, b] = RIBBONS[index % RIBBONS.length];
+    const svg = svgEl('svg', { viewBox: '0 0 24 24', class: 'medal', 'aria-hidden': 'true' });
+    svg.append(
+      svgEl('polygon', { points: '5,0 11,0 13,9 8,9', fill: a }),
+      svgEl('polygon', { points: '19,0 13,0 11,9 16,9', fill: b }),
+      svgEl('circle', { cx: 12, cy: 15.5, r: 7.5, fill: '#ffc107', stroke: '#977a1f', 'stroke-width': 1.5 }),
+    );
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? 1.8 : 4.2;
+      const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+      pts.push(`${(12 + r * Math.cos(ang)).toFixed(2)},${(15.5 + r * Math.sin(ang)).toFixed(2)}`);
+    }
+    svg.append(svgEl('polygon', { points: pts.join(' '), fill: '#fff8e1' }));
+    return svg;
+  }
+
+  // --- Formatting ---------------------------------------------------------
+  /** 75 → "01:15" */
+  function clock(totalSeconds) {
+    const s = Math.max(0, Math.ceil(totalSeconds));
+    const m = Math.floor(s / 60);
+    return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }
+
+  /** 90 → "1.5M", 45 → "45S" */
+  function shortDuration(seconds) {
+    if (seconds < 60) return `${seconds}S`;
+    return `${Math.round((seconds / 60) * 10) / 10}M`;
+  }
+
+  /** 4500 → "1H 15M" */
+  function longDuration(seconds) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.round((seconds % 3600) / 60);
+    return h > 0 ? `${h}H ${m}M` : `${m}M`;
+  }
+
+  const minutes = (seconds) => t('min', { n: Math.round((seconds / 60) * 10) / 10 });
+
+  const PHASE = {
+    warmup: { title: 'phaseWarmup', label: 'labelWarmup', gif: '/img/warmup.gif', size: 60 },
+    run: { title: 'phaseRun', label: 'labelRun', gif: '/img/run.gif', size: 140 },
+    walk: { title: 'phaseWalk', label: 'labelWalk', gif: '/img/eskeleto.gif', size: 60 },
+    cooldown: { title: 'phaseCooldown', label: 'labelCooldown', gif: '/img/cooldown.gif', size: 60 },
   };
 
   // ===================================================================== 2.
@@ -144,10 +216,8 @@
     progress: null,             // /api/progress payload
     completed: new Set(),       // completed stage ids
     view: 'home',
-    selectedWeek: null,
     selectedStageId: null,
-    lastRun: null,              // result of the run just finished (complete screen)
-    runs: new Map(),            // id → run, from the last history load
+    lastRun: null,              // the run just finished (complete screen)
   };
 
   const stageFor = (week, day) => state.stages.find((s) => s.week === week && s.day === day);
@@ -190,9 +260,7 @@
     const p = state.progress;
     $('#xp-total').textContent = `${profile().xp} XP`;
     if (!p) return;
-    $('#mission').textContent = p.nextStage
-      ? `WEEK ${p.nextStage.week} · DAY ${p.nextStage.day}`
-      : 'ALL WEEKS CLEARED!';
+    $('#mission').textContent = p.nextStage ? weekDay(p.nextStage.week, p.nextStage.day) : t('allCleared');
 
     const grid = $('#cartridges');
     grid.replaceChildren(...Array.from({ length: 9 }, (_, i) => cartridge(i + 1)));
@@ -222,11 +290,11 @@
     return el('button', {
       type: 'button',
       class: `cartucho-wrapper${unlocked ? '' : ' locked'}`,
-      'aria-label': `Week ${week}${unlocked ? '' : ' (locked)'}`,
+      'aria-label': unlocked ? t('week', { n: week }) : t('weekLocked', { n: week }),
       'aria-disabled': unlocked ? null : 'true',
       onclick: () => {
         if (unlocked) openDayDialog(week);
-        else toast(`CLEAR WEEK ${week - 1} TO UNLOCK`, 'warning');
+        else toast(t('unlockHint', { n: week - 1 }), 'warning');
       },
     }, [
       el('div', { class: 'cartucho' }, [
@@ -240,41 +308,39 @@
           el('div', { class: 'cartucho-inset' }),
         ]),
       ]),
-      el('div', { class: 'cart-caption alien-font' }, [`WEEK ${week}`, pips]),
+      el('div', { class: 'cart-caption alien-font' }, [t('week', { n: week }), pips]),
     ]);
   }
 
   // --- History ----------------------------------------------------------
   async function renderHistory() {
     const list = $('#history-list');
-    list.replaceChildren(el('div', { class: 'empty-state alien-font', text: 'LOADING…' }));
+    list.replaceChildren(el('div', { class: 'empty-state alien-font', text: t('loading') }));
     let runs;
     try {
       runs = await api('GET', '/api/runs?limit=100');
     } catch {
-      list.replaceChildren(el('div', { class: 'empty-state alien-font', text: 'COULD NOT READ MEMORY CARD. CHECK YOUR CONNECTION.' }));
+      list.replaceChildren(el('div', { class: 'empty-state alien-font', text: t('historyLoadFail') }));
       return;
     }
 
-    const pending = local.get(KEYS.pending, []);
     const items = [];
-    for (const p of pending) {
+    for (const p of local.get(KEYS.pending, [])) {
       const st = state.stages.find((s) => s.id === p.stageId);
       items.push(historyItem({
-        title: st ? `WEEK ${st.week} · DAY ${st.day}` : `STAGE ${p.stageId}`,
+        title: st ? weekDay(st.week, st.day) : `#${p.stageId}`,
         when: new Date(p.at),
-        badge: ['WAITING SYNC', 'text-warning'],
+        badge: [t('waitingSync'), 'text-warning'],
         meta: longDuration(p.elapsedSeconds),
         xp: '…',
       }));
     }
-    state.runs = new Map(runs.map((r) => [r.id, r]));
     for (const r of runs) {
       const badge = r.status === 'completed'
-        ? [r.isRepeat ? 'REPEAT' : 'CLEAR', 'text-positive']
-        : [`QUIT ${Math.round(r.progress * 100)}%`, 'text-negative'];
+        ? [r.isRepeat ? t('badgeRepeat') : t('badgeClear'), 'text-positive']
+        : [t('badgeQuit', { p: Math.round(r.progress * 100) }), 'text-negative'];
       items.push(historyItem({
-        title: `WEEK ${r.stage.week} · DAY ${r.stage.day}`,
+        title: weekDay(r.stage.week, r.stage.day),
         when: new Date(r.createdAt),
         badge,
         meta: longDuration(r.elapsedSeconds),
@@ -284,17 +350,16 @@
     }
 
     if (items.length === 0) {
-      items.push(el('div', { class: 'empty-state alien-font' }, ['NO SAVES YET.', el('br'), 'CLEAR YOUR FIRST STAGE!']));
+      items.push(el('div', { class: 'empty-state alien-font' }, [t('historyEmpty'), el('br'), t('historyEmpty2')]));
     }
     list.replaceChildren(...items);
   }
 
   function historyItem({ title, when, badge, meta, xp, run = null }) {
-    const date = when.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
-    const time = when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const time = when.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
 
     const thumb = run?.photoUrl
-      ? el('button', { type: 'button', class: 'h-thumb', 'aria-label': 'View photo', onclick: () => openPhoto(run) },
+      ? el('button', { type: 'button', class: 'h-thumb', 'aria-label': t('viewPhoto'), onclick: () => openPhoto(run) },
         [el('img', { src: run.photoUrl, alt: '', loading: 'lazy' })])
       : null;
 
@@ -305,12 +370,12 @@
           type: 'button',
           class: 'border-btn alien-font text-info',
           onclick: () => pickPhoto(run.id, () => renderHistory()),
-        }, [icon('camera'), ' PHOTO']),
+        }, [icon('camera'), ` ${t('photo')}`]),
         run.status === 'completed' ? el('button', {
           type: 'button',
           class: 'border-btn alien-font text-info',
           onclick: () => shareRun(runCard(run)),
-        }, [icon('share'), ' SHARE']) : null,
+        }, [icon('share'), ` ${t('share')}`]) : null,
       ]);
     }
 
@@ -318,85 +383,13 @@
       thumb,
       el('span', { class: 'star-font h-title', text: title }),
       el('span', { class: `alien-font badge ${badge[1]}`, text: badge[0] }),
-      el('span', { class: 'alien-font h-meta', text: `${date} ${time} · ${meta}` }),
+      el('span', { class: 'alien-font h-meta', text: `${formatDate(when)} ${time} · ${meta}` }),
       el('span', { class: 'star-font h-xp', text: xp }),
       actions,
     ]);
   }
 
-  // --- Photos -----------------------------------------------------------
-  let photoTarget = null; // { runId, done }
-
-  /** Opens the camera / file picker and uploads the result to runId. */
-  function pickPhoto(runId, done) {
-    photoTarget = { runId, done };
-    const input = $('#photo-input');
-    input.value = '';
-    input.click();
-  }
-
-  async function onPhotoPicked(e) {
-    const file = e.target.files?.[0];
-    const target = photoTarget;
-    photoTarget = null;
-    if (!file || !target) return;
-
-    toast('UPLOADING PHOTO…', 'info', 60000);
-    try {
-      const blob = await resizeImage(file, 1280, 0.82);
-      const { photoUrl } = await api('PUT', `/api/runs/${target.runId}/photo`, blob);
-      toast('PHOTO SAVED!', 'positive');
-      target.done?.(photoUrl);
-    } catch (err) {
-      toast(err instanceof ApiError ? `PHOTO REJECTED: ${err.message.toUpperCase()}` : 'UPLOAD FAILED. TRY AGAIN WITH SIGNAL.', 'negative');
-    }
-  }
-
-  /**
-   * Shrinks a photo to at most maxSide pixels and re-encodes it as JPEG, so
-   * uploads are small (~200 KB) even on mobile data. Honours EXIF rotation.
-   */
-  async function resizeImage(file, maxSide, quality) {
-    let source;
-    try {
-      source = await createImageBitmap(file, { imageOrientation: 'from-image' });
-    } catch {
-      source = await new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error('not an image'));
-        img.src = URL.createObjectURL(file);
-      });
-    }
-    const w = source.width;
-    const h = source.height;
-    const scale = Math.min(1, maxSide / Math.max(w, h));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(w * scale);
-    canvas.height = Math.round(h * scale);
-    canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
-    source.close?.();
-    return new Promise((resolve, reject) =>
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encode failed'))), 'image/jpeg', quality));
-  }
-
-  function openPhoto(run) {
-    $('#photo-title').textContent = `WEEK ${run.stage.week} · DAY ${run.stage.day}`;
-    $('#photo-full').src = run.photoUrl;
-    $('#photo-remove').onclick = async () => {
-      try {
-        await api('DELETE', `/api/runs/${run.id}/photo`);
-        $('#dlg-photo').close();
-        toast('PHOTO REMOVED.', 'info');
-        renderHistory();
-      } catch {
-        toast('COULD NOT REMOVE THE PHOTO.', 'negative');
-      }
-    };
-    $('#dlg-photo').showModal();
-  }
-
-  // --- Profile ----------------------------------------------------------
+  // --- Profile + trophies ----------------------------------------------
   function renderProfile() {
     const p = state.progress;
     const prof = profile();
@@ -407,6 +400,48 @@
     $('#stat-time').textContent = p ? longDuration(p.totalRunSeconds) : '–';
     $('#opt-sound').checked = prof.soundEnabled;
     $('#opt-vibration').checked = prof.vibrationEnabled;
+    renderTrophies();
+  }
+
+  async function renderTrophies() {
+    let badges;
+    try {
+      badges = await api('GET', '/api/badges');
+    } catch {
+      return; // keep whatever is shown
+    }
+    $('#trophy-count').textContent = `${badges.filter((b) => b.unlocked).length}/${badges.length}`;
+    $('#trophies').replaceChildren(...badges.map((b, i) => {
+      const bar = el('div', { class: 'trophy-bar' }, [el('span')]);
+      bar.firstChild.style.width = `${Math.round((b.progress / b.goal) * 100)}%`;
+      const when = b.unlockedAt ? formatDate(new Date(b.unlockedAt)) : `${b.progress}/${b.goal}`;
+      return el('div', {
+        class: `trophy ${b.unlocked ? 'unlocked' : 'locked'}`,
+        title: `${t(`badge.${b.id}.desc`)} · ${when}`,
+      }, [
+        medal(i),
+        el('span', { class: 'alien-font trophy-name', text: t(`badge.${b.id}`) }),
+        el('span', { class: 'alien-font trophy-desc', text: b.unlocked ? when : t(`badge.${b.id}.desc`) }),
+        bar,
+      ]);
+    }));
+  }
+
+  /** Index of a badge id in the catalogue (for its medal colours). */
+  const BADGE_ORDER = ['first-run', 'week-1', 'on-fire', 'comeback', 'regular', 'twenty-minutes',
+    'halfway', 'photographer', 'xp-1000', 'ten-hours', 'five-k'];
+
+  function announceBadges(ids, container = null) {
+    if (!ids?.length) return;
+    if (container) {
+      container.replaceChildren(...ids.map((id) => el('div', { class: 'new-badge alien-font' }, [
+        medal(Math.max(0, BADGE_ORDER.indexOf(id))),
+        `${t('badgeUnlocked')} ${t(`badge.${id}`)}`,
+      ])));
+      container.hidden = false;
+    } else {
+      toast(`${t('badgeUnlocked')} ${ids.map((id) => t(`badge.${id}`)).join(' · ')}`, 'positive', 5000);
+    }
   }
 
   async function patchProfile(patch) {
@@ -416,10 +451,17 @@
       renderProfile();
       return true;
     } catch (err) {
-      toast(err instanceof ApiError ? err.message.toUpperCase() : 'OFFLINE — NOT SAVED', 'negative');
+      toast(err instanceof ApiError ? err.message.toUpperCase() : t('offlineNotSaved'), 'negative');
       renderProfile();
       return false;
     }
+  }
+
+  function toggleLanguage() {
+    lang = lang === 'pt' ? 'en' : 'pt';
+    local.set(KEYS.lang, lang);
+    applyI18n();
+    showView(state.view);
   }
 
   // ===================================================================== 5.
@@ -479,7 +521,7 @@
     try {
       stage = await loadStageDetail(stageId);
     } catch {
-      toast('COULD NOT LOAD THIS STAGE. CHECK YOUR CONNECTION.', 'negative');
+      toast(t('stageLoadFail'), 'negative');
       return;
     }
     workout = { stage, activeMs: 0, runningSince: null, skippedSeconds: 0, lastIndex: 0 };
@@ -498,7 +540,7 @@
     } else {
       renderWorkout();
       if (workout.runningSince) startTicking();
-      toast(workout.runningSince ? 'RUN RESTORED. KEEP GOING!' : 'RUN RESTORED! PRESS START TO CONTINUE.', 'info');
+      toast(workout.runningSince ? t('restoredRunning') : t('restoredPaused'), 'info');
     }
     return true;
   }
@@ -529,7 +571,7 @@
     workout.lastIndex = 1;
     saveWorkout();
     renderWorkout();
-    toast('WARMUP SKIPPED. RUN STARTED!', 'info');
+    toast(t('warmupSkipped'), 'info');
   }
 
   function startTicking() {
@@ -561,11 +603,11 @@
     const phase = PHASE[snap.interval.type];
     const running = Boolean(workout.runningSince);
 
-    $('#w-title').textContent = `WEEK ${stage.week} · DAY ${stage.day}`;
+    $('#w-title').textContent = weekDay(stage.week, stage.day);
     $('#w-step').textContent = `${snap.index + 1}/${stage.intervals.length}`;
 
     const phaseEl = $('#w-phase');
-    phaseEl.textContent = phase.title;
+    phaseEl.textContent = t(phase.title);
     phaseEl.className = `street-font phase snes-blink phase-${snap.interval.type}`;
 
     const gif = $('#w-gif');
@@ -577,9 +619,9 @@
 
     $('#w-timer').textContent = clock(snap.remainingInInterval);
     $('#w-next').textContent = snap.next
-      ? `NEXT: ${PHASE[snap.next.type].label} ${shortDuration(snap.next.duration)}`
-      : 'LAST STRETCH!';
-    $('#w-left').textContent = `TOTAL LEFT ${clock(snap.remainingTotal)}`;
+      ? t('next', { what: `${t(PHASE[snap.next.type].label)} ${shortDuration(snap.next.duration)}` })
+      : t('lastStretch');
+    $('#w-left').textContent = t('totalLeft', { t: clock(snap.remainingTotal) });
     $('#w-paused').hidden = running;
 
     const pct = Math.round(snap.progress * 100);
@@ -588,10 +630,10 @@
 
     const play = $('#btn-play');
     play.replaceChildren(icon(running ? 'pause' : 'play'));
-    play.setAttribute('aria-label', running ? 'Pause' : 'Start');
+    play.setAttribute('aria-label', running ? t('pause') : t('start'));
 
     $('#skip-warmup').hidden = !(snap.index === 0 && snap.interval.type === 'warmup');
-    document.title = running ? `${clock(snap.remainingInInterval)} ${phase.label} · SC25K` : 'SC25K';
+    document.title = running ? `${clock(snap.remainingInInterval)} ${t(phase.label)} · SC25K` : 'SC25K';
   }
 
   // --- Quit ------------------------------------------------------------
@@ -617,7 +659,7 @@
     endWorkoutSession();
 
     if (moved < 60) {
-      toast('RUN DISREGARDED (QUIT TOO EARLY).', 'warning');
+      toast(t('disregarded'), 'warning');
       showView('home');
       return;
     }
@@ -627,11 +669,23 @@
       completedSeconds: moved,
       elapsedSeconds: moved,
     });
-    if (result) toast(`GAME OVER · +${result.run.xpEarned} XP SAVED · RUN MARKED INCOMPLETE.`, 'warning');
     showView('home');
+    if (result) {
+      toast(t('gameOver', { xp: result.run.xpEarned }), 'warning');
+      if (result.newBadges?.length) setTimeout(() => announceBadges(result.newBadges), 3600);
+    }
   }
 
-  // --- Finish ----------------------------------------------------------
+  /** Stop timers and forget the local workout (the run is submitted separately). */
+  function endWorkoutSession() {
+    stopTicking();
+    releaseWakeLock();
+    workout = null;
+    saveWorkout();
+    document.title = 'SC25K';
+  }
+
+  // ===================================================================== 6.
   async function finishWorkout() {
     if (!workout) return;
     const w = workout;
@@ -639,12 +693,13 @@
     endWorkoutSession();
 
     showView('complete');
-    $('#c-stage').textContent = `WEEK ${w.stage.week} · DAY ${w.stage.day} · ${longDuration(elapsed)}`;
+    $('#c-stage').textContent = `${weekDay(w.stage.week, w.stage.day)} · ${longDuration(elapsed)}`;
     $('#c-xp').textContent = '+0 XP';
-    $('#c-note').textContent = 'SAVING…';
+    $('#c-note').textContent = t('saving');
     $('#c-star').replaceChildren(icon('stars'));
+    $('#c-badges').hidden = true;
     $('#c-photo').hidden = true;
-    $('#c-photo').replaceChildren(icon('camera'), ' ADD PHOTO');
+    $('#c-photo').replaceChildren(icon('camera'), ` ${t('addPhoto')}`);
     $('#c-photo-preview').hidden = true;
     state.lastRun = { week: w.stage.week, day: w.stage.day, xp: null, elapsed, isRepeat: false, photoUrl: null, when: new Date() };
     victorySound();
@@ -662,13 +717,72 @@
       Object.assign(state.lastRun, { runId: result.run.id, xp: result.run.xpEarned, isRepeat: result.run.isRepeat });
       $('#c-photo').hidden = false;
       animateNumber($('#c-xp'), result.run.xpEarned, (n) => `+${n} XP`);
-      $('#c-note').textContent = result.run.isRepeat
-        ? 'REPEAT RUN — 50% XP. DAY ALREADY CLEARED.'
-        : nextStageNote();
+      $('#c-note').textContent = result.run.isRepeat ? t('repeatNote') : nextStageNote();
+      announceBadges(result.newBadges, $('#c-badges'));
     } else {
       $('#c-xp').textContent = '+? XP';
-      $('#c-note').textContent = 'OFFLINE — RUN SAVED ON THIS DEVICE. IT WILL SYNC AUTOMATICALLY.';
+      $('#c-note').textContent = t('offlineNote');
     }
+  }
+
+  function nextStageNote() {
+    const next = state.progress?.nextStage;
+    return next ? t('nextNote', { w: next.week, d: next.day }) : t('programDone');
+  }
+
+  // --- Photos -----------------------------------------------------------
+  let photoTarget = null; // { runId, done }
+
+  /** Opens the camera / file picker and uploads the result to runId. */
+  function pickPhoto(runId, done) {
+    photoTarget = { runId, done };
+    const input = $('#photo-input');
+    input.value = '';
+    input.click();
+  }
+
+  async function onPhotoPicked(e) {
+    const file = e.target.files?.[0];
+    const target = photoTarget;
+    photoTarget = null;
+    if (!file || !target) return;
+
+    toast(t('uploading'), 'info', 60000);
+    try {
+      const blob = await resizeImage(file, 1280, 0.82);
+      const res = await api('PUT', `/api/runs/${target.runId}/photo`, blob);
+      toast(t('photoSaved'), 'positive');
+      target.done?.(res.photoUrl);
+      if (res.newBadges?.length) setTimeout(() => announceBadges(res.newBadges), 1500);
+    } catch (err) {
+      toast(err instanceof ApiError ? t('photoRejected', { msg: err.message.toUpperCase() }) : t('uploadFailed'), 'negative');
+    }
+  }
+
+  /**
+   * Shrinks a photo to at most maxSide pixels and re-encodes it as JPEG, so
+   * uploads are small (~200 KB) even on mobile data. Honours EXIF rotation.
+   */
+  async function resizeImage(file, maxSide, quality) {
+    let source;
+    try {
+      source = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    } catch {
+      source = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('not an image'));
+        img.src = URL.createObjectURL(file);
+      });
+    }
+    const scale = Math.min(1, maxSide / Math.max(source.width, source.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(source.width * scale);
+    canvas.height = Math.round(source.height * scale);
+    canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+    source.close?.();
+    return new Promise((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encode failed'))), 'image/jpeg', quality));
   }
 
   function addPhotoToLastRun() {
@@ -679,8 +793,24 @@
       const img = $('#c-photo-preview');
       img.src = photoUrl;
       img.hidden = false;
-      $('#c-photo').replaceChildren(icon('camera'), ' CHANGE PHOTO');
+      $('#c-photo').replaceChildren(icon('camera'), ` ${t('changePhoto')}`);
     });
+  }
+
+  function openPhoto(run) {
+    $('#photo-title').textContent = weekDay(run.stage.week, run.stage.day);
+    $('#photo-full').src = run.photoUrl;
+    $('#photo-remove').onclick = async () => {
+      try {
+        await api('DELETE', `/api/runs/${run.id}/photo`);
+        $('#dlg-photo').close();
+        toast(t('photoRemoved'), 'info');
+        renderHistory();
+      } catch {
+        toast(t('photoRemoveFail'), 'negative');
+      }
+    };
+    $('#dlg-photo').showModal();
   }
 
   // --- Share card -------------------------------------------------------
@@ -773,15 +903,14 @@
       ctx.fillText(str, W / 2, y);
     };
 
-    text('MISSION COMPLETE!', 900, 96, 'street', '#ffc107');
+    text(t('missionComplete'), 900, 96, 'street', '#ffc107');
     text(card.xp == null ? '+? XP' : `+${card.xp} XP`, 1020, 80, 'star', '#ffd54f');
 
     ctx.shadowOffsetX = 3;
     ctx.shadowOffsetY = 3;
-    text(`WEEK ${card.week} · DAY ${card.day} · ${longDuration(card.elapsed)}`, 1120, 40, 'alien', '#fff');
-
-    const date = card.when.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
-    text(`${profile().name} · ${date}${card.isRepeat ? ' · REPEAT' : ''}`, 1200, 30, 'snes', '#a0a0a0');
+    text(`${weekDay(card.week, card.day)} · ${longDuration(card.elapsed)}`, 1120, 40, 'alien', '#fff');
+    const tag = card.isRepeat ? ` · ${t('repeatTag')}` : '';
+    text(stripAccents(`${profile().name} · ${formatDate(card.when)}${tag}`), 1200, 30, 'snes', '#a0a0a0');
     text('SC25K', 1275, 34, 'star', '#f44336');
 
     return new Promise((resolve, reject) =>
@@ -794,12 +923,12 @@
     try {
       blob = await renderShareCard(card);
     } catch {
-      toast('COULD NOT CREATE THE IMAGE.', 'negative');
+      toast(t('imageFail'), 'negative');
       return;
     }
     const name = `sc25k-week${card.week}-day${card.day}.png`;
     const file = new File([blob], name, { type: 'image/png' });
-    const data = { files: [file], title: 'SC25K', text: `Week ${card.week} Day ${card.day} cleared on SC25K!` };
+    const data = { files: [file], title: 'SC25K', text: t('shareText', { w: card.week, d: card.day }) };
     if (navigator.canShare?.(data)) {
       try {
         await navigator.share(data);
@@ -814,21 +943,7 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    toast('IMAGE SAVED!', 'positive');
-  }
-
-  function nextStageNote() {
-    const next = state.progress?.nextStage;
-    return next ? `DAY SAVED! NEXT: WEEK ${next.week} · DAY ${next.day}` : 'YOU CLEARED THE WHOLE PROGRAM. 5K HERO!';
-  }
-
-  /** Stop timers and forget the local workout (the run is submitted separately). */
-  function endWorkoutSession() {
-    stopTicking();
-    releaseWakeLock();
-    workout = null;
-    saveWorkout();
-    document.title = 'SC25K';
+    toast(t('imageSaved'), 'positive');
   }
 
   // --- Saving runs (with offline queue) --------------------------------
@@ -840,24 +955,20 @@
   async function submitRun(payload, { quiet = false } = {}) {
     try {
       const result = await api('POST', '/api/runs', payload);
-      await refreshAfterRun(result);
+      if (state.progress) state.progress.profile = result.profile;
+      try { await loadProgress(); } catch { /* keep the old numbers */ }
       return result;
     } catch (err) {
       if (err instanceof ApiError && err.status < 500 && err.status !== 401) {
-        toast(`RUN REJECTED: ${err.message.toUpperCase()}`, 'negative');
+        toast(t('runRejected', { msg: err.message.toUpperCase() }), 'negative');
         return null;
       }
       const pending = local.get(KEYS.pending, []);
       pending.push({ ...payload, at: new Date().toISOString() });
       local.set(KEYS.pending, pending);
-      if (!quiet) toast('OFFLINE — RUN SAVED ON THIS DEVICE. IT WILL SYNC.', 'warning');
+      if (!quiet) toast(t('offlineSaved'), 'warning');
       return null;
     }
-  }
-
-  async function refreshAfterRun(result) {
-    if (state.progress) state.progress.profile = result.profile;
-    try { await loadProgress(); } catch { /* keep the old numbers */ }
   }
 
   let flushing = false;
@@ -867,11 +978,13 @@
     if (pending.length === 0) return;
     flushing = true;
     const left = [];
+    const badges = [];
     let synced = 0;
     for (const p of pending) {
       const { at, ...payload } = p;
       try {
-        await api('POST', '/api/runs', payload);
+        const res = await api('POST', '/api/runs', payload);
+        badges.push(...(res.newBadges || []));
         synced++;
       } catch (err) {
         // Keep it for later unless the server says it is invalid.
@@ -881,13 +994,14 @@
     local.set(KEYS.pending, left);
     flushing = false;
     if (synced > 0) {
-      toast(`${synced} OFFLINE RUN${synced > 1 ? 'S' : ''} SYNCED!`, 'positive');
+      toast(t('synced', { n: synced }), 'positive');
+      if (badges.length) setTimeout(() => announceBadges(badges), 3600);
       try { await loadProgress(); } catch { /* ignore */ }
-      if (state.view === 'home' || state.view === 'history' || state.view === 'profile') showView(state.view);
+      if (['home', 'history', 'profile'].includes(state.view)) showView(state.view);
     }
   }
 
-  // ===================================================================== 6.
+  // ===================================================================== 7.
   let audioCtx = null;
 
   // Browsers (iOS especially) only allow audio after a user gesture, so the
@@ -915,20 +1029,19 @@
   function beep() {
     if (!profile().soundEnabled || !audioCtx) return;
     try {
-      const t = audioCtx.currentTime;
-      tone(440, t, 0.15, { gain: 0.1 });
+      tone(440, audioCtx.currentTime, 0.15, { gain: 0.1 });
     } catch { /* ignore */ }
   }
 
   function victorySound() {
     if (!profile().soundEnabled || !audioCtx) return;
     try {
-      const t = audioCtx.currentTime;
+      const now = audioCtx.currentTime;
       // Two arpeggiated 8-bit phrases + a bass note, as in the original.
       [[523.25, 0, 0.12], [659.25, 0.12, 0.12], [783.99, 0.24, 0.12], [1046.5, 0.36, 0.25],
         [587.33, 0.70, 0.10], [739.99, 0.80, 0.10], [880.0, 0.90, 0.10], [1174.7, 1.00, 0.35]]
-        .forEach(([f, at, d]) => tone(f, t + at, d));
-      tone(130.81, t + 0.36, 1.1, { type: 'triangle', gain: 0.06 });
+        .forEach(([f, at, d]) => tone(f, now + at, d));
+      tone(130.81, now + 0.36, 1.1, { type: 'triangle', gain: 0.06 });
     } catch { /* ignore */ }
   }
 
@@ -954,12 +1067,12 @@
 
   let toastTimer = null;
   function toast(message, kind = 'info', ms = 3500) {
-    const t = $('#toast');
-    t.textContent = message;
-    t.className = `toast alien-font toast-${kind}`;
-    t.hidden = false;
+    const box = $('#toast');
+    box.textContent = message;
+    box.className = `toast alien-font toast-${kind}`;
+    box.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+    toastTimer = setTimeout(() => { box.hidden = true; }, ms);
   }
 
   function animateNumber(node, target, format) {
@@ -1020,13 +1133,13 @@
     $('#stars-big').style.boxShadow = field(100);
   }
 
-  // ===================================================================== 7.
+  // ===================================================================== 8.
   function openDayDialog(week) {
-    state.selectedWeek = week;
-    $('#day-title').textContent = `WEEK ${week}`;
+    $('#day-title').textContent = t('week', { n: week });
     const buttons = [1, 2, 3].map((day) => {
       const st = stageFor(week, day);
       const done = st && isCompleted(st.id);
+      const sub = st ? `${summaryText(st.summary)} · ${t('min', { n: Math.round(st.totalSeconds / 60) })}` : '';
       return el('button', {
         type: 'button',
         class: `border-btn alien-font day-btn ${done ? 'completed' : 'available'}`,
@@ -1035,7 +1148,7 @@
           if (st) openSummary(st.id);
         },
       }, [
-        el('span', {}, [`DAY ${day}`, el('span', { class: 'day-sub', text: st ? `${st.summary} · ${Math.round(st.totalSeconds / 60)} MIN` : '' })]),
+        el('span', {}, [t('day', { n: day }), el('span', { class: 'day-sub', text: stripAccents(sub) })]),
         icon(done ? 'check' : 'bolt'),
       ]);
     });
@@ -1048,7 +1161,7 @@
     try {
       stage = await loadStageDetail(stageId);
     } catch {
-      toast('COULD NOT LOAD THIS STAGE. CHECK YOUR CONNECTION.', 'negative');
+      toast(t('stageLoadFail'), 'negative');
       return;
     }
     state.selectedStageId = stageId;
@@ -1056,8 +1169,8 @@
     const runCycles = stage.intervals.filter((i) => i.type === 'run').length;
     const repeat = isCompleted(stageId);
 
-    $('#sum-title').textContent = `WEEK ${stage.week} · DAY ${stage.day}`;
-    $('#sum-total').textContent = `${Math.round(stage.totalSeconds / 60)} MIN`;
+    $('#sum-title').textContent = weekDay(stage.week, stage.day);
+    $('#sum-total').textContent = t('min', { n: Math.round(stage.totalSeconds / 60) });
     $('#sum-cycles').textContent = `${runCycles}x`;
     $('#sum-run').textContent = minutes(sum('run'));
     $('#sum-walk').textContent = minutes(sum('walk'));
@@ -1065,16 +1178,14 @@
     $('#sum-cool').textContent = minutes(sum('cooldown'));
 
     $('#sum-strip').replaceChildren(...stage.intervals.map((iv) => {
-      const seg = el('span', { class: `seg-${iv.type}`, title: `${PHASE[iv.type].label} ${shortDuration(iv.duration)}` });
+      const seg = el('span', { class: `seg-${iv.type}`, title: `${t(PHASE[iv.type].label)} ${shortDuration(iv.duration)}` });
       seg.style.flexGrow = String(iv.duration);
       return seg;
     }));
 
     const reward = $('#sum-reward');
     reward.classList.toggle('repeat', repeat);
-    reward.textContent = repeat
-      ? `REPEAT RUN — YOU'LL EARN 50% XP (${Math.floor(stage.xp / 2)} XP)`
-      : `REWARD: ${stage.xp} XP`;
+    reward.textContent = repeat ? t('repeatReward', { xp: Math.floor(stage.xp / 2) }) : t('reward', { xp: stage.xp });
 
     $('#dlg-summary').showModal();
   }
@@ -1085,7 +1196,7 @@
     $$('.onboarding-step').forEach((s) => { s.hidden = Number(s.dataset.step) !== obStep; });
     $$('.onboarding-dots span').forEach((d, i) => d.classList.toggle('active', i + 1 === obStep));
     $('#ob-back').hidden = obStep === 1;
-    $('#ob-next').textContent = obStep === 3 ? 'START!' : 'NEXT';
+    $('#ob-next').textContent = obStep === 3 ? t('startBang') : t('nextBtn');
   }
   function openOnboarding() {
     obStep = 1;
@@ -1130,10 +1241,11 @@
     });
     $('#dlg-onboarding').addEventListener('cancel', () => local.set(KEYS.onboarded, true));
     $('#replay-tutorial').addEventListener('click', openOnboarding);
+    $('#lang-btn').addEventListener('click', toggleLanguage);
 
     $('#name-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (await patchProfile({ name: $('#name-input').value })) toast('NAME SAVED!', 'positive');
+      if (await patchProfile({ name: $('#name-input').value })) toast(t('nameSaved'), 'positive');
     });
     $('#opt-sound').addEventListener('change', (e) => patchProfile({ soundEnabled: e.target.checked }));
     $('#opt-vibration').addEventListener('change', (e) => patchProfile({ vibrationEnabled: e.target.checked }));
@@ -1173,6 +1285,7 @@
 
   async function boot() {
     renderStars();
+    applyI18n();
     wireEvents();
 
     // Offline support (see sw.js). Service workers need HTTPS or localhost.
@@ -1184,8 +1297,8 @@
       const [stages] = await Promise.all([api('GET', '/api/stages'), loadProgress()]);
       state.stages = stages;
     } catch (err) {
-      $('#mission').textContent = err instanceof ApiError && err.status === 401 ? 'LOGIN REQUIRED' : 'OFFLINE';
-      toast('CANNOT REACH THE SERVER. RETRYING WHEN ONLINE…', 'negative', 6000);
+      $('#mission').textContent = err instanceof ApiError && err.status === 401 ? t('loginRequired') : t('offline');
+      toast(t('cannotReach'), 'negative', 6000);
     }
 
     if (!resumeSavedWorkout()) showView('home');

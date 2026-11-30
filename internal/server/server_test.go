@@ -93,13 +93,22 @@ func TestRunLifecycle(t *testing.T) {
 	srv := newTestServer(t, "")
 
 	var created struct {
-		Run     store.RunRecord `json:"run"`
-		Profile store.Profile   `json:"profile"`
+		Run       store.RunRecord `json:"run"`
+		Profile   store.Profile   `json:"profile"`
+		NewBadges []string        `json:"newBadges"`
 	}
 	code := call(t, srv, "POST", "/api/runs",
 		`{"stageId":1,"status":"completed","elapsedSeconds":1805}`, &created)
 	if code != 201 || created.Run.XPEarned != 115 || created.Profile.XP != 115 {
 		t.Fatalf("create run = %d %+v", code, created)
+	}
+	if len(created.NewBadges) != 1 || created.NewBadges[0] != "first-run" {
+		t.Errorf("newBadges = %v, want [first-run]", created.NewBadges)
+	}
+
+	var badges []store.Badge
+	if code := call(t, srv, "GET", "/api/badges", "", &badges); code != 200 || len(badges) == 0 || !badges[0].Unlocked {
+		t.Fatalf("badges = %d %+v", code, badges)
 	}
 
 	var runs []store.RunRecord

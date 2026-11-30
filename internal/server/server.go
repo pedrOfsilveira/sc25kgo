@@ -52,6 +52,7 @@ func New(st *store.Store, opts Options) http.Handler {
 	mux.HandleFunc("GET /api/runs/{id}/photo", s.handleGetPhoto)
 	mux.HandleFunc("PUT /api/runs/{id}/photo", s.handlePutPhoto)
 	mux.HandleFunc("DELETE /api/runs/{id}/photo", s.handleDeletePhoto)
+	mux.HandleFunc("GET /api/badges", s.handleBadges)
 	mux.HandleFunc("GET /api/profile", s.handleGetProfile)
 	mux.HandleFunc("PATCH /api/profile", s.handleUpdateProfile)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {

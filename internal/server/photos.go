@@ -74,6 +74,7 @@ func (s *Server) handlePutPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	img = downscale(img, maxPhotoSide)
 
+	before := s.badgesOrNil(r)
 	file := fmt.Sprintf("run-%d-%d.jpg", id, time.Now().UnixNano())
 	if err := writeJPEG(s.photoPath(file), img); err != nil {
 		s.fail(w, r, err)
@@ -88,7 +89,7 @@ func (s *Server) handlePutPhoto(w http.ResponseWriter, r *http.Request) {
 	if old != "" {
 		os.Remove(s.photoPath(old))
 	}
-	respondJSON(w, http.StatusOK, map[string]string{"photoUrl": url})
+	respondJSON(w, http.StatusOK, map[string]any{"photoUrl": url, "newBadges": s.newBadges(r, before)})
 }
 
 func (s *Server) handleGetPhoto(w http.ResponseWriter, r *http.Request) {

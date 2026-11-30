@@ -141,8 +141,41 @@ Response `201`:
 
 ```json
 { "run": { "id": 3, "xpEarned": 120, "isRepeat": false, "...": "..." },
-  "profile": { "name": "RUNNER", "xp": 265, "...": "..." } }
+  "profile": { "name": "RUNNER", "xp": 265, "...": "..." },
+  "newBadges": ["first-run"] }
 ```
+
+`newBadges` lists the trophies this run unlocked (usually `[]`).
+
+## `GET /api/badges`
+
+Every trophy, in display order, with its progress. Badges are computed from
+the run history on each request (nothing is stored), so rule changes apply
+retroactively. Names and descriptions are translated by the UI from the id.
+
+```json
+[
+  { "id": "first-run", "unlocked": true, "unlockedAt": "2026-11-30T05:20:52Z", "progress": 1, "goal": 1 },
+  { "id": "halfway", "unlocked": false, "progress": 3, "goal": 14 }
+]
+```
+
+| id               | Unlocks when |
+| ---------------- | ------------ |
+| `first-run`      | first completed session |
+| `week-1`         | all 3 days of week 1 cleared |
+| `on-fire`        | 3 completed runs within 7 days |
+| `comeback`       | a session cleared after having quit it before |
+| `regular`        | 10 completed runs (repeats count) |
+| `twenty-minutes` | week 5 day 3 (20 min non-stop) cleared |
+| `halfway`        | 14 different sessions cleared |
+| `photographer`   | 5 runs with a photo |
+| `xp-1000`        | 1000 XP earned |
+| `ten-hours`      | 10 hours moving (`progress`/`goal` in minutes) |
+| `five-k`         | all 27 sessions cleared |
+
+`unlockedAt` is the time of the run that crossed the goal. The rules live in
+`internal/store/badges.go`.
 
 ## Run photos
 
@@ -160,7 +193,7 @@ drops all metadata, including EXIF GPS location. Replacing a photo deletes the
 old file.
 
 ```json
-{ "photoUrl": "/api/runs/3/photo?v=run-3-1796064202748757800.jpg" }
+{ "photoUrl": "/api/runs/3/photo?v=run-3-1796064202748757800.jpg", "newBadges": [] }
 ```
 
 `400` for anything that is not a decodable JPEG/PNG, `404` for an unknown run,

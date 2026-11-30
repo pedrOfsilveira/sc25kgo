@@ -27,6 +27,10 @@ services, no build step for the front-end.
 - XP: full reward on first clear, 50 % on repeats, partial XP when quitting.
   Weeks unlock when the previous week is cleared.
 - Run history ("MEMORY CARD") and a profile page with stats and settings.
+- 11 trophies (first run, 3 runs in a week, comeback, halfway, 5K hero…)
+  computed from your history and announced the moment you unlock them.
+- English and Brazilian Portuguese, picked from the phone's language and
+  switchable in the profile (strings in `web/static/js/i18n.js`).
 - Works offline: a service worker caches the app and all 27 workouts, and runs
   that can't reach the server (no signal mid-park) are queued on the phone and
   synced automatically later. Installable as a PWA ("Add to Home Screen").
@@ -94,6 +98,7 @@ internal/store/
   migrations/0001_init.sql  schema (append new NNNN_*.sql files, never edit old ones)
   plan.go                   the 27 C25K sessions + validation
   rewards.go                XP rules
+  badges.go                 trophy rules (derived from run history)
   queries.go                stages, runs, progress, profile
 internal/server/
   server.go                 routes, static files, middleware (auth, CSP, logs)
@@ -101,7 +106,7 @@ internal/server/
   photos.go                 photo upload/download, resize + re-encode
 web/
   embed.go                  go:embed of web/static
-  static/                   index.html, css/app.css, js/app.js, sw.js, fonts, images
+  static/                   index.html, css/app.css, js/{i18n,app}.js, sw.js, fonts, images
 deploy/                     systemd unit and Caddyfile for a VPS
 docs/                       API reference and deployment guide
 goals.md                    roadmap and design decisions

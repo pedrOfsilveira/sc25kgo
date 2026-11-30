@@ -75,6 +75,13 @@ localStorage.setItem('sc25k.workout', JSON.stringify(w)); location.reload();
 - [ ] MEMORY shows a thumbnail; tapping it opens the photo with REMOVE; runs without a photo have a PHOTO button.
 - [ ] A photo taken with location enabled has no GPS data after download (`exiftool` or the phone's photo info).
 
+### Trophies and language
+
+- [ ] First clear on an empty database shows "TROPHY UNLOCKED! FIRST STEP" under the XP.
+- [ ] PROFILE → TROPHIES shows 1/11; locked trophies are grey with a progress bar.
+- [ ] A phone in Portuguese opens in pt-BR; LANGUAGE switches instantly and survives a reload.
+- [ ] In pt-BR no text falls back to a system font (no accented glyphs anywhere).
+
 ### Memory card and profile
 
 - [ ] MEMORY lists the runs newest first with CLEAR / REPEAT / QUIT xx% badges.

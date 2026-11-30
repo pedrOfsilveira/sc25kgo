@@ -113,5 +113,8 @@ Reconsider only once the 27-session journey is reliable and in use:
       on the server (EXIF/GPS stripped), stored in `SC25K_PHOTOS_DIR`.
 - [ ] Multiple profiles on one instance (family use) — would bring back users
       and a simple session cookie login.
-- [ ] Badges, ranking, shop.
-- [ ] Multiple languages (pt-BR / en).
+- [x] Badges: 11 trophies derived from run history (no extra tables),
+      announced on unlock, shown in the profile.
+- [x] Languages: English + pt-BR (unaccented, the pixel fonts have no
+      accents), auto-detected and switchable.
+- [ ] Ranking and shop — only meaningful with multiple profiles.
