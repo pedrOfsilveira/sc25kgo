@@ -228,7 +228,7 @@ button.mission-card:hover { border-color: var(--accent); }
   justify-content: center;
   /* Row gap leaves room for the "WEEK X" caption plus the 1.15× zoom of the
      active cartridge, so neither overlaps the cartridge below. */
-  gap: 64px 40px;
+  gap: 16px 40px;
   width: 100%;
 }
 
