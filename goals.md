@@ -86,7 +86,7 @@ The first release does one thing well: guide a runner through the complete
 
 Full details in [docs/api.md](docs/api.md).
 
-## Phase 2 — quality and release ✅ (pending first green CI run)
+## Phase 2 — quality and release ✅
 
 - [x] Store tests on a temporary SQLite database (seed, rewards, repeats, cancel).
 - [x] Handler tests with `httptest` (success, validation, not-found, auth).
