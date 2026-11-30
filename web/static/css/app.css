@@ -669,6 +669,19 @@ button.pad-btn:active { filter: brightness(.85); }
   100% { transform: scale(1); opacity: 1; }
 }
 .c-note { margin-top: 10px; line-height: 16px; }
+.complete-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.complete-actions .border-btn, .history-actions .border-btn { display: inline-flex; align-items: center; gap: 6px; }
+.photo-preview {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: cover;
+  margin-top: 14px;
+  border: 2px solid #fff;
+  image-rendering: auto;
+}
+.photo-dialog { width: min(560px, calc(100vw - 2 * var(--gutter))); }
+.photo-full { display: block; width: 100%; max-height: 70vh; object-fit: contain; background: #000; }
 .continue-btn { font-size: 13px; padding: 12px 24px; }
 
 /* ---------- History ----------------------------------------------------- */
@@ -683,6 +696,20 @@ button.pad-btn:active { filter: brightness(.85); }
 .history-item .h-xp { font-size: 14px; color: var(--accent); text-align: right; }
 .history-item .h-meta { font-size: 10px; color: var(--muted); }
 .badge { font-size: 9px; padding: 2px 6px; border: 2px solid currentColor; justify-self: end; }
+.history-item.has-photo { grid-template-columns: 64px 1fr auto; }
+.history-item.has-photo .h-thumb { grid-row: span 2; }
+.h-thumb {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border: 2px solid #fff;
+  padding: 0;
+  background: #000;
+  cursor: zoom-in;
+}
+.h-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.history-actions { grid-column: 1 / -1; display: flex; gap: 8px; justify-content: flex-end; }
+.history-actions .border-btn { padding: 4px 8px; font-size: 9px; }
 .empty-state { text-align: center; padding: 40px 16px; color: var(--muted); font-size: 12px; line-height: 20px; }
 
 /* ---------- Profile ----------------------------------------------------- */

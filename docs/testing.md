@@ -10,7 +10,7 @@ go test ./...          # add -race on Linux/macOS (needs CGO)
 | Package           | What is covered |
 | ----------------- | --------------- |
 | `internal/store`  | Plan validation (27 sessions, warm-up first, cool-down last), migrations + seed on a fresh database, re-opening an existing database (idempotent seed, history kept), XP rules (first / repeat / cancel / clamping), run validation, progress and next session, transaction rollback when the XP update fails, profile updates. |
-| `internal/server` | Every endpoint through `httptest`: success, `400` validation, `404`, unknown fields, multiple JSON objects, Basic Auth on/off (`/healthz` stays open), static files, CSP header, `405` on non-GET static requests. |
+| `internal/server` | Every endpoint through `httptest`: success, `400` validation, `404`, unknown fields, multiple JSON objects, Basic Auth on/off (`/healthz` stays open), static files, CSP header, `405` on non-GET static requests. Photos: upload → downscaled JPEG → list → download → delete, plus non-image, unknown run, bad id and oversized uploads. |
 
 Each test opens its own SQLite file in a temporary directory, so tests are
 independent and leave nothing behind. CI (`.github/workflows/ci.yml`) runs
@@ -67,14 +67,27 @@ localStorage.setItem('sc25k.workout', JSON.stringify(w)); location.reload();
 - [ ] CONTINUE → home: Week 1 shows one green pip, XP is 115, mission is Day 2.
 - [ ] Repeating Week 1 Day 1 shows "REPEAT RUN — 50% XP" and awards 57 XP.
 
+### Photo and share
+
+- [ ] On MISSION COMPLETE, ADD PHOTO opens the camera/gallery; after upload the photo shows on the card and the button reads CHANGE PHOTO.
+- [ ] SHARE opens the phone's share sheet with a 1080×1350 image (photo on top, title fits the width); on desktop it downloads the PNG.
+- [ ] Without a photo the share image uses the week's cartridge art.
+- [ ] MEMORY shows a thumbnail; tapping it opens the photo with REMOVE; runs without a photo have a PHOTO button.
+- [ ] A photo taken with location enabled has no GPS data after download (`exiftool` or the phone's photo info).
+
 ### Memory card and profile
 
 - [ ] MEMORY lists the runs newest first with CLEAR / REPEAT / QUIT xx% badges.
 - [ ] PROFILE: renaming saves (upper-cased), stats match, SOUND/VIBRATION toggles persist after reload.
 
-### Offline queue
+### Offline
 
-- [ ] Start a run, turn on airplane mode, finish it (console shortcut above): "OFFLINE — RUN SAVED ON THIS DEVICE".
+Needs HTTPS (or localhost) for the service worker.
+
+- [ ] Open the app once online and wait a few seconds (it caches all 27 workouts).
+- [ ] Airplane mode, close the tab, open the app again: home, cartridges and XP load.
+- [ ] Still offline: pick any unlocked day, the overview opens and the run starts.
+- [ ] Finish it (console shortcut above): "OFFLINE — RUN SAVED ON THIS DEVICE"; ADD PHOTO is hidden.
 - [ ] MEMORY shows the run as WAITING SYNC.
 - [ ] Turn airplane mode off: "1 OFFLINE RUN SYNCED!" and XP updates.
 

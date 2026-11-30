@@ -62,6 +62,16 @@ type RunRecord struct {
 	IsRepeat         bool         `json:"isRepeat"`
 	XPEarned         int          `json:"xpEarned"`
 	CreatedAt        string       `json:"createdAt"`
+	PhotoURL         string       `json:"photoUrl,omitempty"` // set when the run has a photo
+}
+
+// photoURL is the API path that serves a run's photo. The query string
+// changes whenever the photo is replaced, so browsers never show a stale one.
+func photoURL(runID int, file string) string {
+	if file == "" {
+		return ""
+	}
+	return fmt.Sprintf("/api/runs/%d/photo?v=%s", runID, file)
 }
 
 // Progress summarises where the runner is in the program.
@@ -265,7 +275,7 @@ func (s *Store) RecordRun(ctx context.Context, in RunInput) (RunRecord, error) {
 func (s *Store) ListRuns(ctx context.Context, limit int) ([]RunRecord, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT r.id, r.status, r.completed_seconds, r.elapsed_seconds, r.progress,
-		       r.is_repeat, r.xp_earned, r.created_at,
+		       r.is_repeat, r.xp_earned, r.created_at, r.photo,
 		       s.id, s.week, s.day, s.name, s.summary,
 		       (SELECT COALESCE(SUM(duration), 0) FROM stage_cycles WHERE stage_id = s.id),
 		       (SELECT COALESCE(SUM(duration), 0) FROM stage_cycles WHERE stage_id = s.id AND type = 'run')
@@ -280,17 +290,48 @@ func (s *Store) ListRuns(ctx context.Context, limit int) ([]RunRecord, error) {
 	runs := []RunRecord{}
 	for rows.Next() {
 		var r RunRecord
+		var photo string
 		if err := rows.Scan(&r.ID, &r.Status, &r.CompletedSeconds, &r.ElapsedSeconds, &r.Progress,
-			&r.IsRepeat, &r.XPEarned, &r.CreatedAt,
+			&r.IsRepeat, &r.XPEarned, &r.CreatedAt, &photo,
 			&r.Stage.ID, &r.Stage.Week, &r.Stage.Day, &r.Stage.Name, &r.Stage.Summary,
 			&r.Stage.TotalSeconds, &r.Stage.RunSeconds,
 		); err != nil {
 			return nil, fmt.Errorf("scan run: %w", err)
 		}
 		r.Stage.XP = StageXP(r.Stage.Week, r.Stage.Day)
+		r.PhotoURL = photoURL(r.ID, photo)
 		runs = append(runs, r)
 	}
 	return runs, rows.Err()
+}
+
+// RunPhoto returns the photo file name of a run ("" if it has none), or
+// ErrNotFound if the run does not exist.
+func (s *Store) RunPhoto(ctx context.Context, runID int) (string, error) {
+	var photo string
+	err := s.db.QueryRowContext(ctx, "SELECT photo FROM runs WHERE id = ?", runID).Scan(&photo)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("get photo of run %d: %w", runID, err)
+	}
+	return photo, nil
+}
+
+// SetRunPhoto records the photo file name of a run ("" removes it) and
+// returns the photo URL. It returns ErrNotFound if the run does not exist.
+func (s *Store) SetRunPhoto(ctx context.Context, runID int, file string) (string, error) {
+	res, err := s.db.ExecContext(ctx, "UPDATE runs SET photo = ? WHERE id = ?", file, runID)
+	if err != nil {
+		return "", fmt.Errorf("set photo of run %d: %w", runID, err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return "", err
+	} else if n == 0 {
+		return "", ErrNotFound
+	}
+	return photoURL(runID, file), nil
 }
 
 // GetProgress returns the profile, completed sessions and the next session.

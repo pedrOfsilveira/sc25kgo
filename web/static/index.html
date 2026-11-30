@@ -125,6 +125,11 @@
         </div>
         <div id="c-stage" class="alien-font caption"></div>
         <div id="c-note" class="alien-font caption c-note"></div>
+        <img id="c-photo-preview" class="photo-preview" alt="Run photo" hidden>
+      </div>
+      <div class="complete-actions">
+        <button id="c-photo" class="border-btn alien-font text-info" type="button" hidden><span data-icon="camera"></span> ADD PHOTO</button>
+        <button id="c-share" class="border-btn alien-font text-info" type="button"><span data-icon="share"></span> SHARE</button>
       </div>
       <button id="c-continue" class="border-btn alien-font text-accent continue-btn" type="button">CONTINUE</button>
     </section>
@@ -253,6 +258,20 @@
       <button id="ob-next" class="border-btn alien-font text-accent" type="button">NEXT</button>
     </div>
   </dialog>
+
+  <dialog id="dlg-photo" class="retro-dialog photo-dialog">
+    <div class="dialog-card-header">
+      <div id="photo-title" class="star-font text-accent dialog-title-sm"></div>
+    </div>
+    <img id="photo-full" class="photo-full" alt="Run photo">
+    <div class="dialog-card-actions">
+      <button id="photo-remove" class="border-btn alien-font text-negative" type="button">REMOVE</button>
+      <button class="border-btn alien-font text-info" type="button" data-close>CLOSE</button>
+    </div>
+  </dialog>
+
+  <!-- One hidden file input serves every "add photo" button. -->
+  <input id="photo-input" type="file" accept="image/*" capture="environment" hidden>
 
   <div id="toast" class="toast alien-font" role="status" aria-live="polite" hidden></div>
   <canvas id="confetti" class="confetti" aria-hidden="true"></canvas>

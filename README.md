@@ -27,8 +27,13 @@ services, no build step for the front-end.
 - XP: full reward on first clear, 50 % on repeats, partial XP when quitting.
   Weeks unlock when the previous week is cleared.
 - Run history ("MEMORY CARD") and a profile page with stats and settings.
-- Runs that can't reach the server (no signal mid-park) are queued on the phone
-  and synced automatically later.
+- Works offline: a service worker caches the app and all 27 workouts, and runs
+  that can't reach the server (no signal mid-park) are queued on the phone and
+  synced automatically later. Installable as a PWA ("Add to Home Screen").
+- Optional photo per run (camera or gallery), resized on the phone and
+  re-encoded on the server with metadata (GPS) stripped.
+- Share card: a 1080×1350 image of the finished run (photo or cartridge art,
+  XP, week/day, time) through the phone's share sheet, or downloaded.
 - Optional password (HTTP Basic Auth) for when it is on the internet.
 
 ## Quick start
@@ -40,7 +45,8 @@ go run .
 # → open http://localhost:8080
 ```
 
-The database is created at `data/sc25k.db`. Delete that file to start over.
+The database is created at `data/sc25k.db` and photos go to `data/photos/`.
+Delete the `data` directory to start over.
 
 Build a release binary:
 
@@ -64,6 +70,7 @@ Flags override environment variables.
 | `-addr`   | `SC25K_ADDR`, `PORT` | `:8080`          | Listen address. `PORT` (Fly.io, PaaS) is used when `SC25K_ADDR` is unset. |
 | `-db`     | `SC25K_DB`           | `data/sc25k.db`  | SQLite file. The directory is created if missing. |
 |           | `SC25K_PASSWORD`     | *(empty)*        | Enables HTTP Basic Auth for everything except `/healthz`. Any username works. |
+|           | `SC25K_PHOTOS_DIR`   | `<db dir>/photos`| Where run photos are stored. |
 |           | `SC25K_LOG_FORMAT`   | `text`           | `json` for structured logs. |
 |           | `SC25K_DEV_STATIC`   | *(empty)*        | Serve the UI from this directory instead of the embedded copy (e.g. `web/static`), so front-end edits need only a browser refresh. |
 | `-version`|                      |                  | Print the version and exit. |
@@ -91,9 +98,10 @@ internal/store/
 internal/server/
   server.go                 routes, static files, middleware (auth, CSP, logs)
   handlers.go               JSON handlers
+  photos.go                 photo upload/download, resize + re-encode
 web/
   embed.go                  go:embed of web/static
-  static/                   index.html, css/app.css, js/app.js, fonts, images
+  static/                   index.html, css/app.css, js/app.js, sw.js, fonts, images
 deploy/                     systemd unit and Caddyfile for a VPS
 docs/                       API reference and deployment guide
 goals.md                    roadmap and design decisions

@@ -27,6 +27,7 @@ func newTestServer(t *testing.T, password string) *httptest.Server {
 	h := New(st, Options{
 		Password: password,
 		Static:   static,
+		PhotoDir: filepath.Join(t.TempDir(), "photos"),
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	srv := httptest.NewServer(h)

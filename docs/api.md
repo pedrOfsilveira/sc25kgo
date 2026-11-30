@@ -10,7 +10,8 @@ All endpoints speak JSON. Errors always look like:
 | ------ | ------- |
 | 400    | Invalid input (bad id, unknown field, failed validation) |
 | 401    | `SC25K_PASSWORD` is set and the request has no/incorrect Basic Auth |
-| 404    | Unknown stage or endpoint |
+| 404    | Unknown stage, run or endpoint |
+| 413    | Photo upload too large |
 | 500    | Unexpected server error (details are only in the server log) |
 
 Request bodies must be a single JSON object (max 4 KB); unknown fields are
@@ -142,6 +143,39 @@ Response `201`:
 { "run": { "id": 3, "xpEarned": 120, "isRepeat": false, "...": "..." },
   "profile": { "name": "RUNNER", "xp": 265, "...": "..." } }
 ```
+
+## Run photos
+
+Optional photo evidence, one per run. Runs that have one include
+`"photoUrl": "/api/runs/3/photo?v=run-3-1796….jpg"` in `GET /api/runs`
+(the `v` parameter changes when the photo is replaced, so the URL is
+cacheable forever).
+
+### `PUT /api/runs/{id}/photo`
+
+Body: the raw image bytes (`image/jpeg` or `image/png`, max 8 MB, max
+6000 px per side) — not multipart. The server decodes the image, scales it
+down to at most 1600 px on the longest side and stores it as JPEG. Re-encoding
+drops all metadata, including EXIF GPS location. Replacing a photo deletes the
+old file.
+
+```json
+{ "photoUrl": "/api/runs/3/photo?v=run-3-1796064202748757800.jpg" }
+```
+
+`400` for anything that is not a decodable JPEG/PNG, `404` for an unknown run,
+`413` when the body is too large.
+
+### `GET /api/runs/{id}/photo`
+
+The JPEG, or `404` when the run has no photo.
+
+### `DELETE /api/runs/{id}/photo`
+
+Removes the photo. `204` on success.
+
+Photos are stored as files in `SC25K_PHOTOS_DIR` (default: a `photos`
+directory next to the database).
 
 ## `GET /api/profile`
 

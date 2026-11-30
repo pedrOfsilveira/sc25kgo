@@ -49,6 +49,12 @@ Fly takes daily volume snapshots (kept 5 days by default):
 fly ssh sftp get /data/sc25k.db ./sc25k-backup.db
 ```
 
+Photos live in `/data/photos/` on the same volume (covered by the snapshots).
+
+> Offline mode (service worker), the camera and the share sheet need HTTPS.
+> Fly.io and the Caddy setup below provide it; plain `http://<ip>:8080`
+> works only on `localhost`.
+
 For a fully consistent copy while the app is running, see
 [Backups](#backups) below (the image has no shell tools, so stop the app first
 or copy the `-wal` file too).
@@ -116,8 +122,13 @@ docker run -d --name sc25k --restart unless-stopped \
 
 ## Backups
 
-The whole state is the SQLite database. The app runs it in WAL mode, so a
-plain `cp` of a live database can miss recent writes. Safe options:
+The whole state is the SQLite database plus the `photos/` directory next to
+it (`/data/photos` on Fly, `/var/lib/sc25k/photos` on the VPS). Photos are
+plain JPEG files that are never modified after upload, so `cp -r` / `rsync`
+is enough for them.
+
+The database runs in WAL mode, so a plain `cp` of a live database can miss
+recent writes. Safe options:
 
 ```sh
 # online, consistent copy (needs the sqlite3 CLI)

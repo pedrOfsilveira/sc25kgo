@@ -6,6 +6,7 @@
 //	-addr / SC25K_ADDR       listen address           (default ":8080"; PORT is honoured too)
 //	-db   / SC25K_DB         SQLite database file     (default "data/sc25k.db")
 //	SC25K_PASSWORD           enable HTTP Basic Auth   (any username, this password)
+//	SC25K_PHOTOS_DIR         run photo directory      (default "<db dir>/photos")
 //	SC25K_DEV_STATIC         serve UI from this dir   (development only)
 //	SC25K_LOG_FORMAT         "text" (default) or "json"
 package main
@@ -20,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -68,18 +70,26 @@ func run() error {
 	}
 
 	password := os.Getenv("SC25K_PASSWORD")
+	photoDir := env("SC25K_PHOTOS_DIR", filepath.Join(filepath.Dir(*dbPath), "photos"))
+	handler := server.New(st, server.Options{
+		Password: password,
+		Static:   static,
+		PhotoDir: photoDir,
+		Logger:   logger,
+	})
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           server.New(st, server.Options{Password: password, Static: static, Logger: logger}),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
+		ReadTimeout:       60 * time.Second, // photo uploads over mobile data
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
 
 	errc := make(chan error, 1)
 	go func() {
-		logger.Info("listening", "addr", *addr, "db", *dbPath, "version", version, "auth", password != "")
+		logger.Info("listening", "addr", *addr, "db", *dbPath, "photos", photoDir,
+			"version", version, "auth", password != "")
 		errc <- srv.ListenAndServe()
 	}()
 

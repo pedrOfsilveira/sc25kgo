@@ -21,6 +21,8 @@ type Options struct {
 	Password string
 	// Static is the file system with the web UI (index.html at its root).
 	Static fs.FS
+	// PhotoDir is where run photos are stored. Created on first upload.
+	PhotoDir string
 	// Logger receives one line per request. Defaults to slog.Default().
 	Logger *slog.Logger
 }
@@ -47,6 +49,9 @@ func New(st *store.Store, opts Options) http.Handler {
 	mux.HandleFunc("GET /api/progress", s.handleProgress)
 	mux.HandleFunc("GET /api/runs", s.handleListRuns)
 	mux.HandleFunc("POST /api/runs", s.handleCreateRun)
+	mux.HandleFunc("GET /api/runs/{id}/photo", s.handleGetPhoto)
+	mux.HandleFunc("PUT /api/runs/{id}/photo", s.handlePutPhoto)
+	mux.HandleFunc("DELETE /api/runs/{id}/photo", s.handleDeletePhoto)
 	mux.HandleFunc("GET /api/profile", s.handleGetProfile)
 	mux.HandleFunc("PATCH /api/profile", s.handleUpdateProfile)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +121,8 @@ func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy",
-			"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "+
+			"default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; "+
+				"worker-src 'self'; manifest-src 'self'; "+
 				"connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")

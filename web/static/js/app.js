@@ -48,6 +48,8 @@
     bolt: 'M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z',
     warning: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z',
     help: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.79 4 4c0 .88-.36 1.68-.93 2.25z',
+    camera: 'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z',
+    share: 'M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z',
     stars: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zm4.24 16L12 15.45 7.77 18l1.12-4.81-3.73-3.23 4.92-.42L12 5l1.92 4.53 4.92.42-3.73 3.23L16.23 18z',
   };
 
@@ -123,13 +125,14 @@
   }
 
   async function api(method, path, body) {
+    const isBlob = body instanceof Blob;
     const res = await fetch(path, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined,
+      headers: body ? { 'Content-Type': isBlob ? body.type : 'application/json' } : {},
+      body: body ? (isBlob ? body : JSON.stringify(body)) : undefined,
       credentials: 'same-origin',
     });
-    const data = await res.json().catch(() => ({}));
+    const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
     if (!res.ok) throw new ApiError(res.status, data.error || res.statusText);
     return data;
   }
@@ -143,6 +146,8 @@
     view: 'home',
     selectedWeek: null,
     selectedStageId: null,
+    lastRun: null,              // result of the run just finished (complete screen)
+    runs: new Map(),            // id → run, from the last history load
   };
 
   const stageFor = (week, day) => state.stages.find((s) => s.week === week && s.day === day);
@@ -263,6 +268,7 @@
         xp: '…',
       }));
     }
+    state.runs = new Map(runs.map((r) => [r.id, r]));
     for (const r of runs) {
       const badge = r.status === 'completed'
         ? [r.isRepeat ? 'REPEAT' : 'CLEAR', 'text-positive']
@@ -273,6 +279,7 @@
         badge,
         meta: longDuration(r.elapsedSeconds),
         xp: `+${r.xpEarned} XP`,
+        run: r,
       }));
     }
 
@@ -282,15 +289,111 @@
     list.replaceChildren(...items);
   }
 
-  function historyItem({ title, when, badge, meta, xp }) {
+  function historyItem({ title, when, badge, meta, xp, run = null }) {
     const date = when.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
     const time = when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-    return el('div', { class: 'retro-panel history-item' }, [
+
+    const thumb = run?.photoUrl
+      ? el('button', { type: 'button', class: 'h-thumb', 'aria-label': 'View photo', onclick: () => openPhoto(run) },
+        [el('img', { src: run.photoUrl, alt: '', loading: 'lazy' })])
+      : null;
+
+    let actions = null;
+    if (run) {
+      actions = el('div', { class: 'history-actions' }, [
+        run.photoUrl ? null : el('button', {
+          type: 'button',
+          class: 'border-btn alien-font text-info',
+          onclick: () => pickPhoto(run.id, () => renderHistory()),
+        }, [icon('camera'), ' PHOTO']),
+        run.status === 'completed' ? el('button', {
+          type: 'button',
+          class: 'border-btn alien-font text-info',
+          onclick: () => shareRun(runCard(run)),
+        }, [icon('share'), ' SHARE']) : null,
+      ]);
+    }
+
+    return el('div', { class: `retro-panel history-item${thumb ? ' has-photo' : ''}` }, [
+      thumb,
       el('span', { class: 'star-font h-title', text: title }),
       el('span', { class: `alien-font badge ${badge[1]}`, text: badge[0] }),
       el('span', { class: 'alien-font h-meta', text: `${date} ${time} · ${meta}` }),
       el('span', { class: 'star-font h-xp', text: xp }),
+      actions,
     ]);
+  }
+
+  // --- Photos -----------------------------------------------------------
+  let photoTarget = null; // { runId, done }
+
+  /** Opens the camera / file picker and uploads the result to runId. */
+  function pickPhoto(runId, done) {
+    photoTarget = { runId, done };
+    const input = $('#photo-input');
+    input.value = '';
+    input.click();
+  }
+
+  async function onPhotoPicked(e) {
+    const file = e.target.files?.[0];
+    const target = photoTarget;
+    photoTarget = null;
+    if (!file || !target) return;
+
+    toast('UPLOADING PHOTO…', 'info', 60000);
+    try {
+      const blob = await resizeImage(file, 1280, 0.82);
+      const { photoUrl } = await api('PUT', `/api/runs/${target.runId}/photo`, blob);
+      toast('PHOTO SAVED!', 'positive');
+      target.done?.(photoUrl);
+    } catch (err) {
+      toast(err instanceof ApiError ? `PHOTO REJECTED: ${err.message.toUpperCase()}` : 'UPLOAD FAILED. TRY AGAIN WITH SIGNAL.', 'negative');
+    }
+  }
+
+  /**
+   * Shrinks a photo to at most maxSide pixels and re-encodes it as JPEG, so
+   * uploads are small (~200 KB) even on mobile data. Honours EXIF rotation.
+   */
+  async function resizeImage(file, maxSide, quality) {
+    let source;
+    try {
+      source = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    } catch {
+      source = await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('not an image'));
+        img.src = URL.createObjectURL(file);
+      });
+    }
+    const w = source.width;
+    const h = source.height;
+    const scale = Math.min(1, maxSide / Math.max(w, h));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(w * scale);
+    canvas.height = Math.round(h * scale);
+    canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+    source.close?.();
+    return new Promise((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encode failed'))), 'image/jpeg', quality));
+  }
+
+  function openPhoto(run) {
+    $('#photo-title').textContent = `WEEK ${run.stage.week} · DAY ${run.stage.day}`;
+    $('#photo-full').src = run.photoUrl;
+    $('#photo-remove').onclick = async () => {
+      try {
+        await api('DELETE', `/api/runs/${run.id}/photo`);
+        $('#dlg-photo').close();
+        toast('PHOTO REMOVED.', 'info');
+        renderHistory();
+      } catch {
+        toast('COULD NOT REMOVE THE PHOTO.', 'negative');
+      }
+    };
+    $('#dlg-photo').showModal();
   }
 
   // --- Profile ----------------------------------------------------------
@@ -540,6 +643,10 @@
     $('#c-xp').textContent = '+0 XP';
     $('#c-note').textContent = 'SAVING…';
     $('#c-star').replaceChildren(icon('stars'));
+    $('#c-photo').hidden = true;
+    $('#c-photo').replaceChildren(icon('camera'), ' ADD PHOTO');
+    $('#c-photo-preview').hidden = true;
+    state.lastRun = { week: w.stage.week, day: w.stage.day, xp: null, elapsed, isRepeat: false, photoUrl: null, when: new Date() };
     victorySound();
     vibrate([200, 100, 200, 100, 400]);
     fireConfetti(3500);
@@ -552,6 +659,8 @@
     }, { quiet: true });
 
     if (result) {
+      Object.assign(state.lastRun, { runId: result.run.id, xp: result.run.xpEarned, isRepeat: result.run.isRepeat });
+      $('#c-photo').hidden = false;
       animateNumber($('#c-xp'), result.run.xpEarned, (n) => `+${n} XP`);
       $('#c-note').textContent = result.run.isRepeat
         ? 'REPEAT RUN — 50% XP. DAY ALREADY CLEARED.'
@@ -560,6 +669,152 @@
       $('#c-xp').textContent = '+? XP';
       $('#c-note').textContent = 'OFFLINE — RUN SAVED ON THIS DEVICE. IT WILL SYNC AUTOMATICALLY.';
     }
+  }
+
+  function addPhotoToLastRun() {
+    const last = state.lastRun;
+    if (!last?.runId) return;
+    pickPhoto(last.runId, (photoUrl) => {
+      last.photoUrl = photoUrl;
+      const img = $('#c-photo-preview');
+      img.src = photoUrl;
+      img.hidden = false;
+      $('#c-photo').replaceChildren(icon('camera'), ' CHANGE PHOTO');
+    });
+  }
+
+  // --- Share card -------------------------------------------------------
+  /** Data for the share card from a stored run. */
+  function runCard(run) {
+    return {
+      week: run.stage.week,
+      day: run.stage.day,
+      xp: run.xpEarned,
+      elapsed: run.elapsedSeconds,
+      isRepeat: run.isRepeat,
+      photoUrl: run.photoUrl || null,
+      when: new Date(run.createdAt),
+    };
+  }
+
+  function loadImage(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = src;
+    });
+  }
+
+  /** Draws img to fill the box (like CSS object-fit: cover). */
+  function drawCover(ctx, img, x, y, w, h) {
+    const scale = Math.max(w / img.width, h / img.height);
+    const sw = w / scale;
+    const sh = h / scale;
+    ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, y, w, h);
+  }
+
+  /**
+   * Renders a 1080×1350 (Instagram portrait) PNG of a finished run: the run
+   * photo (or the week's cartridge art) on top, the retro "MISSION COMPLETE"
+   * panel below.
+   */
+  async function renderShareCard(card) {
+    const W = 1080;
+    const H = 1350;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    await Promise.all(['96px street', '72px star', '36px alien', '30px snes']
+      .map((f) => document.fonts.load(f).catch(() => {})));
+
+    // Background + stars
+    ctx.fillStyle = '#090a0f';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#fff';
+    for (let i = 0; i < 260; i++) {
+      const s = Math.random() < 0.85 ? 2 : 4;
+      ctx.fillRect(Math.floor(Math.random() * W), Math.floor(Math.random() * H), s, s);
+    }
+
+    // Picture: run photo, else the week cartridge label
+    const picH = 760;
+    try {
+      const img = await loadImage(card.photoUrl || `/img/weeks/week${card.week}.jpg`);
+      drawCover(ctx, img, 40, 40, W - 80, picH);
+      const fade = ctx.createLinearGradient(0, picH - 160, 0, picH + 40);
+      fade.addColorStop(0, 'rgba(9,10,15,0)');
+      fade.addColorStop(1, 'rgba(9,10,15,0.85)');
+      ctx.fillStyle = fade;
+      ctx.fillRect(40, picH - 160, W - 80, 200);
+    } catch { /* keep the starfield */ }
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(40, 40, W - 80, picH);
+
+    // Text panel
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = '#000';
+    ctx.shadowOffsetX = 5;
+    ctx.shadowOffsetY = 5;
+
+    // Draws centred text, shrinking the font until it fits the card width.
+    const text = (str, y, size, family, color) => {
+      let px = size;
+      ctx.font = `${px}px ${family}`;
+      while (px > 12 && ctx.measureText(str).width > W - 120) {
+        px -= 2;
+        ctx.font = `${px}px ${family}`;
+      }
+      ctx.fillStyle = color;
+      ctx.fillText(str, W / 2, y);
+    };
+
+    text('MISSION COMPLETE!', 900, 96, 'street', '#ffc107');
+    text(card.xp == null ? '+? XP' : `+${card.xp} XP`, 1020, 80, 'star', '#ffd54f');
+
+    ctx.shadowOffsetX = 3;
+    ctx.shadowOffsetY = 3;
+    text(`WEEK ${card.week} · DAY ${card.day} · ${longDuration(card.elapsed)}`, 1120, 40, 'alien', '#fff');
+
+    const date = card.when.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
+    text(`${profile().name} · ${date}${card.isRepeat ? ' · REPEAT' : ''}`, 1200, 30, 'snes', '#a0a0a0');
+    text('SC25K', 1275, 34, 'star', '#f44336');
+
+    return new Promise((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('render failed'))), 'image/png'));
+  }
+
+  /** Shares the card through the OS share sheet, or downloads it. */
+  async function shareRun(card) {
+    let blob;
+    try {
+      blob = await renderShareCard(card);
+    } catch {
+      toast('COULD NOT CREATE THE IMAGE.', 'negative');
+      return;
+    }
+    const name = `sc25k-week${card.week}-day${card.day}.png`;
+    const file = new File([blob], name, { type: 'image/png' });
+    const data = { files: [file], title: 'SC25K', text: `Week ${card.week} Day ${card.day} cleared on SC25K!` };
+    if (navigator.canShare?.(data)) {
+      try {
+        await navigator.share(data);
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return; // user closed the share sheet
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = el('a', { href: url, download: name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast('IMAGE SAVED!', 'positive');
   }
 
   function nextStageNote() {
@@ -863,6 +1118,9 @@
     $('#quit-yes').addEventListener('click', confirmQuit);
     $('#dlg-quit').addEventListener('cancel', (e) => { e.preventDefault(); cancelQuit(); });
     $('#c-continue').addEventListener('click', () => showView('home'));
+    $('#c-photo').addEventListener('click', addPhotoToLastRun);
+    $('#c-share').addEventListener('click', () => state.lastRun && shareRun(state.lastRun));
+    $('#photo-input').addEventListener('change', onPhotoPicked);
 
     $('#ob-back').addEventListener('click', () => { obStep = Math.max(1, obStep - 1); renderOnboarding(); });
     $('#ob-next').addEventListener('click', () => {
@@ -898,9 +1156,29 @@
     window.addEventListener('online', flushPending);
   }
 
+  /**
+   * Warms the service worker cache with every session's intervals, so any
+   * workout can be started without signal. Skips sessions already cached;
+   * after the first visit this costs no requests at all.
+   */
+  async function prefetchStages() {
+    if (!('caches' in window) || !navigator.serviceWorker?.controller || state.stages.length === 0) return;
+    for (const st of state.stages) {
+      const url = `/api/stages/${st.id}`;
+      try {
+        if (!(await caches.match(url))) await fetch(url, { credentials: 'same-origin' });
+      } catch { return; } // offline: try again next load
+    }
+  }
+
   async function boot() {
     renderStars();
     wireEvents();
+
+    // Offline support (see sw.js). Service workers need HTTPS or localhost.
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => { /* app still works online */ });
+    }
 
     try {
       const [stages] = await Promise.all([api('GET', '/api/stages'), loadProgress()]);
@@ -912,6 +1190,7 @@
 
     if (!resumeSavedWorkout()) showView('home');
     flushPending();
+    navigator.serviceWorker?.ready.then(() => setTimeout(prefetchStages, 2000));
 
     if (!local.get(KEYS.onboarded, false) && state.view === 'home') openOnboarding();
   }

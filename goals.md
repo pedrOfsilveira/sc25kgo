@@ -26,7 +26,7 @@ The first release does one thing well: guide a runner through the complete
 | --------------------------- | ---------------------------------------------- |
 | Supabase Postgres + RLS     | SQLite file, single local profile              |
 | Supabase Auth (accounts)    | None for the MVP; optional HTTP Basic Auth (`SC25K_PASSWORD`) when exposed on the internet |
-| Supabase Storage (photos)   | Deferred (no photo evidence in the MVP)        |
+| Supabase Storage (photos)   | JPEG files on disk next to the database (optional photo per run) |
 | Plan in `src/data/treinos.js` | Plan in Go (`internal/store/plan.go`), seeded into SQLite at startup |
 | Random XP on the client     | Deterministic XP computed on the server        |
 | Quasar components / SCSS    | Hand-written CSS ported from the original styles |
@@ -105,9 +105,12 @@ Full details in [docs/api.md](docs/api.md).
 
 Reconsider only once the 27-session journey is reliable and in use:
 
-- [ ] PWA: service worker for offline shell (manifest already shipped).
-- [ ] Share card (canvas image of the "MISSION COMPLETE" screen).
-- [ ] Photo evidence stored on disk (`SC25K_DATA_DIR/uploads`), resized client-side.
+- [x] PWA: service worker caches the shell and all 27 workouts; the app opens
+      and runs fully offline, runs sync later.
+- [x] Share card: 1080×1350 canvas image (photo or cartridge art, XP,
+      week/day, time) via the Web Share API or download.
+- [x] Photo evidence: optional photo per run, resized on the phone, re-encoded
+      on the server (EXIF/GPS stripped), stored in `SC25K_PHOTOS_DIR`.
 - [ ] Multiple profiles on one instance (family use) — would bring back users
       and a simple session cookie login.
 - [ ] Badges, ranking, shop.
