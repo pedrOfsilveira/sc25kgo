@@ -491,9 +491,14 @@ button.mission-card:hover { border-color: var(--accent); }
   background-color: red;
 }
 .label {
+  display: block;
   margin-bottom: 6px;
   font-family: snes, sans-serif;
   font-size: 12px;
+  /* 18px label + 6px margin puts the port hole at top: 24px, exactly where
+     .plugged-in .plug-connector lands. Keep these numbers in sync. */
+  line-height: 18px;
+  height: 18px;
   color: #555;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.2);
   transition: all 0.3s;
