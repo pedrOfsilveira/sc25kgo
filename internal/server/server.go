@@ -15,12 +15,15 @@ import (
 
 // Options configures the HTTP handler.
 type Options struct {
-	// Password, when non-empty, protects everything except /healthz with
-	// HTTP Basic Auth (any username). Use it whenever the app is reachable
-	// from the internet.
+	// Password, when non-empty, adds an outer HTTP Basic Auth gate (any
+	// username) in front of everything except /healthz, on top of the
+	// per-runner logins. Optional: useful to hide the app entirely.
 	Password string
 	// Static is the file system with the web UI (index.html at its root).
 	Static fs.FS
+	// ClientIPHeader names the header your reverse proxy puts the client
+	// address in (login rate limiting). Empty: use the TCP peer address.
+	ClientIPHeader string
 	// PhotoDir is where run photos are stored. Created on first upload.
 	PhotoDir string
 	// Logger receives one line per request. Defaults to slog.Default().
@@ -29,9 +32,10 @@ type Options struct {
 
 // Server holds the dependencies of the handlers.
 type Server struct {
-	store *store.Store
-	opts  Options
-	log   *slog.Logger
+	store   *store.Store
+	opts    Options
+	log     *slog.Logger
+	limiter *loginLimiter
 }
 
 // New returns the root http.Handler of the application.
@@ -39,22 +43,39 @@ func New(st *store.Store, opts Options) http.Handler {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
-	s := &Server{store: st, opts: opts, log: opts.Logger}
+	s := &Server{store: st, opts: opts, log: opts.Logger, limiter: newLoginLimiter()}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 
-	mux.HandleFunc("GET /api/stages", s.handleListStages)
-	mux.HandleFunc("GET /api/stages/{id}", s.handleGetStage)
-	mux.HandleFunc("GET /api/progress", s.handleProgress)
-	mux.HandleFunc("GET /api/runs", s.handleListRuns)
-	mux.HandleFunc("POST /api/runs", s.handleCreateRun)
-	mux.HandleFunc("GET /api/runs/{id}/photo", s.handleGetPhoto)
-	mux.HandleFunc("PUT /api/runs/{id}/photo", s.handlePutPhoto)
-	mux.HandleFunc("DELETE /api/runs/{id}/photo", s.handleDeletePhoto)
-	mux.HandleFunc("GET /api/badges", s.handleBadges)
-	mux.HandleFunc("GET /api/profile", s.handleGetProfile)
-	mux.HandleFunc("PATCH /api/profile", s.handleUpdateProfile)
+	// Authentication (no session needed).
+	mux.HandleFunc("GET /api/auth/state", s.handleAuthState)
+	mux.HandleFunc("POST /api/auth/setup", s.handleSetup)
+	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
+
+	// Everything else needs a logged-in runner.
+	user := s.requireUser
+	mux.HandleFunc("POST /api/auth/password", user(s.handleChangePassword))
+	mux.HandleFunc("GET /api/stages", user(s.handleListStages))
+	mux.HandleFunc("GET /api/stages/{id}", user(s.handleGetStage))
+	mux.HandleFunc("GET /api/progress", user(s.handleProgress))
+	mux.HandleFunc("GET /api/runs", user(s.handleListRuns))
+	mux.HandleFunc("POST /api/runs", user(s.handleCreateRun))
+	mux.HandleFunc("GET /api/runs/{id}/photo", user(s.handleGetPhoto))
+	mux.HandleFunc("PUT /api/runs/{id}/photo", user(s.handlePutPhoto))
+	mux.HandleFunc("DELETE /api/runs/{id}/photo", user(s.handleDeletePhoto))
+	mux.HandleFunc("GET /api/badges", user(s.handleBadges))
+	mux.HandleFunc("GET /api/ranking", user(s.handleRanking))
+	mux.HandleFunc("GET /api/profile", user(s.handleGetProfile))
+	mux.HandleFunc("PATCH /api/profile", user(s.handleUpdateProfile))
+
+	// Admin: manage players.
+	admin := s.requireAdmin
+	mux.HandleFunc("GET /api/users", admin(s.handleListUsers))
+	mux.HandleFunc("POST /api/users", admin(s.handleCreateUser))
+	mux.HandleFunc("DELETE /api/users/{id}", admin(s.handleDeleteUser))
+	mux.HandleFunc("PUT /api/users/{id}/password", admin(s.handleResetPassword))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusNotFound, "endpoint not found")
 	})
@@ -65,6 +86,7 @@ func New(st *store.Store, opts Options) http.Handler {
 	}
 
 	var h http.Handler = mux
+	h = sameOrigin(h)
 	h = s.basicAuth(h)
 	h = securityHeaders(h)
 	h = s.recoverer(h)

@@ -4,7 +4,7 @@ A retro, SNES-styled **Couch to 5K** trainer you host yourself.
 
 It is the Go rewrite of [SC25K](https://github.com/pedrOfsilveira/sc25k): same
 cartridge UI and 9-week / 27-session program, but instead of Quasar + Supabase
-it is **one ~12 MB binary and one SQLite file**. No accounts, no cloud
+it is **one ~12 MB binary and one SQLite file**. No cloud
 services, no build step for the front-end.
 
 ```
@@ -38,7 +38,9 @@ services, no build step for the front-end.
   re-encoded on the server with metadata (GPS) stripped.
 - Share card: a 1080×1350 image of the finished run (photo or cartridge art,
   XP, week/day, time) through the phone's share sheet, or downloaded.
-- Optional password (HTTP Basic Auth) for when it is on the internet.
+- Several players per instance, each with a password and private history, plus
+  a ranking. The first player is the admin and adds the others.
+- Optional outer password (HTTP Basic Auth) to hide the whole app.
 
 ## Quick start
 
@@ -74,6 +76,7 @@ Flags override environment variables.
 | `-addr`   | `SC25K_ADDR`, `PORT` | `:8080`          | Listen address. `PORT` (Fly.io, PaaS) is used when `SC25K_ADDR` is unset. |
 | `-db`     | `SC25K_DB`           | `data/sc25k.db`  | SQLite file. The directory is created if missing. |
 |           | `SC25K_PASSWORD`     | *(empty)*        | Enables HTTP Basic Auth for everything except `/healthz`. Any username works. |
+|           | `SC25K_CLIENT_IP_HEADER` | *(empty)*    | Proxy header holding the client IP, for login rate limiting. Only set behind a proxy. |
 |           | `SC25K_PHOTOS_DIR`   | `<db dir>/photos`| Where run photos are stored. |
 |           | `SC25K_LOG_FORMAT`   | `text`           | `json` for structured logs. |
 |           | `SC25K_DEV_STATIC`   | *(empty)*        | Serve the UI from this directory instead of the embedded copy (e.g. `web/static`), so front-end edits need only a browser refresh. |
@@ -98,11 +101,13 @@ internal/store/
   migrations/0001_init.sql  schema (append new NNNN_*.sql files, never edit old ones)
   plan.go                   the 27 C25K sessions + validation
   rewards.go                XP rules
+  users.go                  accounts, passwords, sessions, ranking
   badges.go                 trophy rules (derived from run history)
   queries.go                stages, runs, progress, profile
 internal/server/
   server.go                 routes, static files, middleware (auth, CSP, logs)
   handlers.go               JSON handlers
+  auth.go                   login, sessions, rate limit, player admin
   photos.go                 photo upload/download, resize + re-encode
 web/
   embed.go                  go:embed of web/static

@@ -57,11 +57,15 @@
   };
 
   const KEYS = {
-    workout: 'sc25k.workout',   // active workout (survives reloads)
-    pending: 'sc25k.pending',   // runs that failed to reach the server
+    workout: 'sc25k.workout',   // active workout (survives reloads), per player
+    pending: 'sc25k.pending',   // runs that failed to reach the server, per player
     onboarded: 'sc25k.onboarded',
     lang: 'sc25k.lang',
   };
+
+  // Several players may share one phone, so workout state and the offline
+  // queue are stored per player id.
+  const userKey = (base) => `${base}.${state.user?.id ?? 0}`;
 
   // --- i18n (strings live in i18n.js) -------------------------------------
   const STRINGS = window.SC25K_I18N;
@@ -97,6 +101,8 @@
     document.documentElement.lang = locale();
     $$('[data-i18n]').forEach((n) => { n.textContent = t(n.dataset.i18n); });
     $$('[data-i18n-aria]').forEach((n) => n.setAttribute('aria-label', t(n.dataset.i18nAria)));
+    $$('[data-i18n-placeholder]').forEach((n) => n.setAttribute('placeholder', t(n.dataset.i18nPlaceholder)));
+    if (state.view === 'auth') renderAuth();
     $('#lang-btn').textContent = t('languageName');
     $('#c-share').replaceChildren(icon('share'), ` ${t('share')}`);
   }
@@ -205,12 +211,18 @@
       credentials: 'same-origin',
     });
     const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
+    if (res.status === 401 && !path.startsWith('/api/auth/')) {
+      // Session expired or was revoked (password reset, logout elsewhere).
+      onSessionLost();
+    }
     if (!res.ok) throw new ApiError(res.status, data.error || res.statusText);
     return data;
   }
 
   // ===================================================================== 3.
   const state = {
+    user: null,                 // logged-in player (Profile)
+    authMode: 'login',          // 'setup' | 'login' on the auth screen
     stages: [],                 // StageSummary[] ordered by week/day
     stageDetails: new Map(),    // id → Stage (with intervals)
     progress: null,             // /api/progress payload
@@ -224,7 +236,8 @@
   const isCompleted = (id) => state.completed.has(id);
   const weekDone = (week) => [1, 2, 3].every((d) => isCompleted((week - 1) * 3 + d));
   const weekUnlocked = (week) => week === 1 || weekDone(week - 1);
-  const profile = () => state.progress?.profile ?? { name: 'RUNNER', xp: 0, soundEnabled: true, vibrationEnabled: true };
+  const profile = () => state.progress?.profile ?? state.user
+    ?? { name: 'RUNNER', xp: 0, soundEnabled: true, vibrationEnabled: true };
 
   async function loadProgress() {
     state.progress = await api('GET', '/api/progress');
@@ -241,16 +254,100 @@
   // ===================================================================== 4.
   function showView(name) {
     state.view = name;
-    for (const v of ['home', 'history', 'profile', 'workout', 'complete']) {
+    for (const v of ['auth', 'home', 'history', 'ranking', 'profile', 'workout', 'complete']) {
       $(`#view-${v}`).hidden = v !== name;
     }
-    $('#console').hidden = name === 'workout' || name === 'complete';
+    $('#console').hidden = ['auth', 'workout', 'complete'].includes(name);
+    $('#help-btn').hidden = name !== 'home';
     $$('.controller-port').forEach((p) => p.classList.toggle('plugged-in', p.dataset.view === name));
     window.scrollTo(0, 0);
 
+    if (name === 'auth') renderAuth();
     if (name === 'home') renderHome();
     if (name === 'history') renderHistory();
+    if (name === 'ranking') renderRanking();
     if (name === 'profile') renderProfile();
+  }
+
+  // --- Auth: first-run setup and login -------------------------------------
+  function showAuth(mode) {
+    state.authMode = mode;
+    $('#auth-error').hidden = true;
+    $('#auth-password').value = '';
+    $('#auth-confirm').value = '';
+    showView('auth');
+    $('#auth-name').focus();
+  }
+
+  function renderAuth() {
+    const setup = state.authMode === 'setup';
+    $('#auth-title').textContent = t(setup ? 'authSetupTitle' : 'authLoginTitle');
+    $('#auth-hint').textContent = t(setup ? 'authSetupHint' : 'authLoginHint');
+    $('#auth-confirm-row').hidden = !setup;
+    $('#auth-confirm').required = setup;
+    $('#auth-password').autocomplete = setup ? 'new-password' : 'current-password';
+    $('#auth-submit').textContent = t(setup ? 'create' : 'loginBtn');
+  }
+
+  async function submitAuth(e) {
+    e.preventDefault();
+    const setup = state.authMode === 'setup';
+    const name = $('#auth-name').value;
+    const password = $('#auth-password').value;
+    const err = $('#auth-error');
+    err.hidden = true;
+    if (setup && password !== $('#auth-confirm').value) {
+      err.textContent = t('passwordsDiffer');
+      err.hidden = false;
+      return;
+    }
+    try {
+      const user = await api('POST', setup ? '/api/auth/setup' : '/api/auth/login', { name, password });
+      toast(t('welcomeBack', { name: user.name }), 'positive');
+      await startApp(user);
+    } catch (ex) {
+      let msg = t('cannotReach');
+      if (ex instanceof ApiError) {
+        if (ex.status === 401) msg = t('loginFailed');
+        else if (ex.status === 429) msg = t('tooManyLogins');
+        else msg = ex.message.toUpperCase();
+      }
+      err.textContent = stripAccents(msg);
+      err.hidden = false;
+    }
+  }
+
+  let sessionLost = false;
+  function onSessionLost() {
+    if (sessionLost || state.view === 'auth') return;
+    sessionLost = true;
+    endWorkoutSession(false);
+    state.user = null;
+    state.progress = null;
+    toast(t('sessionExpired'), 'warning');
+    showAuth('login');
+  }
+
+  /** Forgets cached API answers so the next player never sees the last one's data. */
+  async function clearApiCache() {
+    if (!('caches' in window)) return;
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const req of await cache.keys()) {
+        if (new URL(req.url).pathname.startsWith('/api/')) await cache.delete(req);
+      }
+    }
+  }
+
+  async function logout() {
+    try { await api('POST', '/api/auth/logout'); } catch { /* offline: still forget locally */ }
+    endWorkoutSession(false);
+    await clearApiCache();
+    state.user = null;
+    state.progress = null;
+    state.completed = new Set();
+    state.stageDetails.clear();
+    showAuth('login');
   }
 
   // --- Home -------------------------------------------------------------
@@ -325,7 +422,7 @@
     }
 
     const items = [];
-    for (const p of local.get(KEYS.pending, [])) {
+    for (const p of local.get(userKey(KEYS.pending), [])) {
       const st = state.stages.find((s) => s.id === p.stageId);
       items.push(historyItem({
         title: st ? weekDay(st.week, st.day) : `#${p.stageId}`,
@@ -391,6 +488,7 @@
 
   // --- Profile + trophies ----------------------------------------------
   function renderProfile() {
+    if (!state.user) return; // logged out meanwhile
     const p = state.progress;
     const prof = profile();
     $('#name-input').value = prof.name;
@@ -401,6 +499,88 @@
     $('#opt-sound').checked = prof.soundEnabled;
     $('#opt-vibration').checked = prof.vibrationEnabled;
     renderTrophies();
+    $('#players-panel').hidden = !state.user.isAdmin;
+    if (state.user.isAdmin) renderPlayers();
+  }
+
+  // --- Ranking ----------------------------------------------------------
+  async function renderRanking() {
+    const list = $('#ranking-list');
+    let rows;
+    try {
+      rows = await api('GET', '/api/ranking');
+    } catch {
+      list.replaceChildren(el('div', { class: 'empty-state alien-font', text: t('cannotReach') }));
+      return;
+    }
+    list.replaceChildren(...rows.map((r, i) => el('div', {
+      class: `retro-panel rank-row${r.id === state.user?.id ? ' me' : ''}`,
+    }, [
+      el('span', { class: `star-font rank-pos ${['gold', 'silver', 'bronze'][i] || ''}`, text: i + 1 }),
+      el('span', { class: 'star-font rank-name', text: stripAccents(r.name) }),
+      el('span', { class: 'star-font rank-xp', text: `${r.xp} XP` }),
+      el('span', { class: 'alien-font rank-meta', text: t('rankMeta', { cleared: r.cleared, runs: r.runs }) }),
+    ])));
+  }
+
+  // --- Players (admin) ----------------------------------------------------
+  /** Retro confirm/prompt. Resolves to null (cancelled), true, or the typed text. */
+  function ask(title, message, withInput = false) {
+    const dlg = $('#dlg-ask');
+    const input = $('#ask-input');
+    $('#ask-title').textContent = title;
+    $('#ask-message').textContent = message;
+    input.value = '';
+    input.hidden = !withInput;
+    input.required = withInput;
+    input.disabled = !withInput;
+    return new Promise((resolve) => {
+      // Settle on submit/cancel, not on "close": close is queued and may
+      // arrive after the dialog was reopened for another question.
+      dlg.querySelector('form').onsubmit = () => {
+        resolve(withInput ? input.value : true);
+        input.value = '';
+      };
+      dlg.oncancel = () => resolve(null); // Esc
+      dlg.showModal();
+    });
+  }
+
+  const errorText = (err) => (err instanceof ApiError ? err.message.toUpperCase() : t('cannotReach'));
+
+  async function renderPlayers() {
+    let users;
+    try { users = await api('GET', '/api/users'); } catch { return; }
+    const button = (key, color, action) => el('button', {
+      type: 'button',
+      class: `border-btn alien-font ${color}`,
+      onclick: async () => {
+        try {
+          if (await action()) { toast(t('done'), 'positive'); renderPlayers(); }
+        } catch (err) { toast(errorText(err), 'negative'); }
+      },
+    }, [t(key)]);
+    $('#players-list').replaceChildren(...users.map((u) => {
+      const me = u.id === state.user?.id;
+      return el('div', { class: 'player-row' }, [
+        el('span', { class: 'alien-font p-name' }, [
+          stripAccents(u.name),
+          u.isAdmin ? el('span', { class: 'tag text-accent', text: t('adminLabel') }) : null,
+          me ? el('span', { class: 'tag text-info', text: t('you') }) : null,
+        ]),
+        me ? null : button('resetPw', 'text-info', async () => {
+          const pw = await ask(t('resetPlayer', { name: u.name }), t('resetPlayerMsg'), true);
+          if (pw == null) return false;
+          await api('PUT', `/api/users/${u.id}/password`, { password: pw });
+          return true;
+        }),
+        me ? null : button('delete', 'text-negative', async () => {
+          if (!(await ask(t('deletePlayer', { name: u.name }), t('deletePlayerMsg')))) return false;
+          await api('DELETE', `/api/users/${u.id}`);
+          return true;
+        }),
+      ]);
+    }));
   }
 
   async function renderTrophies() {
@@ -512,8 +692,8 @@
   }
 
   function saveWorkout() {
-    if (workout) local.set(KEYS.workout, workout);
-    else local.del(KEYS.workout);
+    if (workout) local.set(userKey(KEYS.workout), workout);
+    else local.del(userKey(KEYS.workout));
   }
 
   async function beginWorkout(stageId) {
@@ -531,7 +711,7 @@
   }
 
   function resumeSavedWorkout() {
-    const saved = local.get(KEYS.workout);
+    const saved = local.get(userKey(KEYS.workout));
     if (!saved?.stage?.intervals?.length) return false;
     workout = saved;
     showView('workout');
@@ -677,11 +857,11 @@
   }
 
   /** Stop timers and forget the local workout (the run is submitted separately). */
-  function endWorkoutSession() {
+  function endWorkoutSession(forget = true) {
     stopTicking();
     releaseWakeLock();
     workout = null;
-    saveWorkout();
+    if (forget) saveWorkout(); // false: keep it for the next login
     document.title = 'SC25K';
   }
 
@@ -953,6 +1133,7 @@
    * Returns the API result or null.
    */
   async function submitRun(payload, { quiet = false } = {}) {
+    const key = userKey(KEYS.pending); // fixed now: a 401 clears state.user
     try {
       const result = await api('POST', '/api/runs', payload);
       if (state.progress) state.progress.profile = result.profile;
@@ -963,9 +1144,9 @@
         toast(t('runRejected', { msg: err.message.toUpperCase() }), 'negative');
         return null;
       }
-      const pending = local.get(KEYS.pending, []);
+      const pending = local.get(key, []);
       pending.push({ ...payload, at: new Date().toISOString() });
-      local.set(KEYS.pending, pending);
+      local.set(key, pending);
       if (!quiet) toast(t('offlineSaved'), 'warning');
       return null;
     }
@@ -973,8 +1154,10 @@
 
   let flushing = false;
   async function flushPending() {
-    if (flushing) return;
-    const pending = local.get(KEYS.pending, []);
+    if (flushing || !state.user) return;
+    const owner = state.user.id;
+    const key = userKey(KEYS.pending);
+    const pending = local.get(key, []);
     if (pending.length === 0) return;
     flushing = true;
     const left = [];
@@ -982,6 +1165,7 @@
     let synced = 0;
     for (const p of pending) {
       const { at, ...payload } = p;
+      if (state.user?.id !== owner) { left.push(p); continue; } // player changed
       try {
         const res = await api('POST', '/api/runs', payload);
         badges.push(...(res.newBadges || []));
@@ -991,9 +1175,9 @@
         if (!(err instanceof ApiError) || err.status >= 500 || err.status === 401) left.push(p);
       }
     }
-    local.set(KEYS.pending, left);
+    local.set(key, left);
     flushing = false;
-    if (synced > 0) {
+    if (synced > 0 && state.user?.id === owner) {
       toast(t('synced', { n: synced }), 'positive');
       if (badges.length) setTimeout(() => announceBadges(badges), 3600);
       try { await loadProgress(); } catch { /* ignore */ }
@@ -1241,6 +1425,27 @@
     });
     $('#dlg-onboarding').addEventListener('cancel', () => local.set(KEYS.onboarded, true));
     $('#replay-tutorial').addEventListener('click', openOnboarding);
+    $('#auth-form').addEventListener('submit', submitAuth);
+    $('#logout-btn').addEventListener('click', logout);
+    $('#password-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await api('POST', '/api/auth/password', { current: $('#pw-current').value, new: $('#pw-new').value });
+        e.target.reset();
+        toast(t('passwordChanged'), 'positive');
+      } catch (err) { toast(errorText(err), 'negative'); }
+    });
+    $('#new-player-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const u = await api('POST', '/api/users', {
+          name: $('#np-name').value, password: $('#np-password').value, isAdmin: $('#np-admin').checked,
+        });
+        e.target.reset();
+        toast(t('playerCreated', { name: u.name }), 'positive');
+        renderPlayers();
+      } catch (err) { toast(errorText(err), 'negative'); }
+    });
     $('#lang-btn').addEventListener('click', toggleLanguage);
 
     $('#name-form').addEventListener('submit', async (e) => {
@@ -1293,20 +1498,58 @@
       navigator.serviceWorker.register('/sw.js').catch(() => { /* app still works online */ });
     }
 
+    await connect();
+  }
+
+  /** Asks the server who we are and opens setup, login or the app. */
+  async function connect() {
+    let auth;
+    try {
+      auth = await api('GET', '/api/auth/state');
+    } catch {
+      showAuth('login');
+      toast(t('cannotReach'), 'negative', 6000);
+      return;
+    }
+    if (auth.needsSetup) showAuth('setup');
+    else if (!auth.user) showAuth('login');
+    else await startApp(auth.user, true);
+  }
+
+  /** Loads everything for a logged-in player. */
+  async function startApp(user, resumed = false) {
+    sessionLost = false;
+    state.user = user;
+    state.progress = null;
+    state.completed = new Set();
+    adoptOldKeys();
+    // After a fresh login, refresh the copy the service worker keeps, so an
+    // offline start still knows who is logged in.
+    if (!resumed) api('GET', '/api/auth/state').catch(() => {});
+
     try {
       const [stages] = await Promise.all([api('GET', '/api/stages'), loadProgress()]);
       state.stages = stages;
-    } catch (err) {
-      $('#mission').textContent = err instanceof ApiError && err.status === 401 ? t('loginRequired') : t('offline');
+    } catch {
+      if (!state.user) return; // session lost: the login screen is showing
       toast(t('cannotReach'), 'negative', 6000);
     }
 
     if (!resumeSavedWorkout()) showView('home');
     flushPending();
     navigator.serviceWorker?.ready.then(() => setTimeout(prefetchStages, 2000));
-
     if (!local.get(KEYS.onboarded, false) && state.view === 'home') openOnboarding();
   }
 
+  /** v0.1 stored the workout and queue without a player id: they are player 1's. */
+  function adoptOldKeys() {
+    if (state.user.id !== 1) return;
+    for (const base of [KEYS.workout, KEYS.pending]) {
+      const old = local.get(base);
+      if (old == null) continue;
+      if (local.get(userKey(base)) == null) local.set(userKey(base), old);
+      local.del(base);
+    }
+  }
   document.addEventListener('DOMContentLoaded', boot);
 })();

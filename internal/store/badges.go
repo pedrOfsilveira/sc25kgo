@@ -134,13 +134,14 @@ func EvaluateBadges(runs []badgeRun) []Badge {
 	return badges
 }
 
-// Badges returns every badge with its unlock state and progress.
-func (s *Store) Badges(ctx context.Context) ([]Badge, error) {
+// Badges returns every badge of a runner with its unlock state and progress.
+func (s *Store) Badges(ctx context.Context, userID int) ([]Badge, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT r.stage_id, s.week, r.status, r.elapsed_seconds, r.xp_earned,
 		       r.photo <> '', r.created_at
 		FROM runs r JOIN stages s ON s.id = r.stage_id
-		ORDER BY r.created_at, r.id`)
+		WHERE r.user_id = ?
+		ORDER BY r.created_at, r.id`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("badge runs: %w", err)
 	}

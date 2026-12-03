@@ -75,6 +75,14 @@ localStorage.setItem('sc25k.workout', JSON.stringify(w)); location.reload();
 - [ ] MEMORY shows a thumbnail; tapping it opens the photo with REMOVE; runs without a photo have a PHOTO button.
 - [ ] A photo taken with location enabled has no GPS data after download (`exiftool` or the phone's photo info).
 
+### Players
+
+- [ ] Fresh install opens NEW GAME; an upgraded one keeps its XP after setup.
+- [ ] Admin adds a player, resets their password, deletes them (cancel first, then confirm).
+- [ ] The new player starts at 0 XP, has an empty MEMORY and no PLAYERS panel.
+- [ ] After logout the next player sees none of the previous one's data, offline too.
+- [ ] RANKING lists everyone and highlights you.
+
 ### Trophies and language
 
 - [ ] First clear on an empty database shows "TROPHY UNLOCKED! FIRST STEP" under the XP.

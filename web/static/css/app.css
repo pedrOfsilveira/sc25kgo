@@ -738,6 +738,50 @@ button.pad-btn:active { filter: brightness(.85); }
 }
 .settings { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
 .lang-row { display: flex; align-items: center; gap: 12px; font-size: 12px; }
+.retro-input::placeholder { color: #666; }
+
+/* Auth (setup / login) */
+.auth { min-height: 100vh; min-height: 100dvh; justify-content: center; padding-bottom: 40px; }
+.auth .select { min-height: 0; margin-bottom: 28px; }
+.auth-form, .stack-form { display: flex; flex-direction: column; gap: 10px; }
+.auth-form .retro-input { width: 100%; }
+.auth-hint { margin: 0 0 6px; line-height: 16px; }
+.auth-submit { margin-top: 8px; padding: 12px; font-size: 13px; }
+.form-actions { display: flex; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
+
+/* Players (admin) */
+.players-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 16px; }
+.player-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid #222;
+  font-size: 11px;
+}
+.player-row .p-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-row .border-btn { padding: 4px 8px; font-size: 9px; }
+.tag { font-size: 8px; padding: 1px 4px; border: 1px solid currentColor; margin-left: 6px; }
+.new-player { border-top: 1px solid #222; padding-top: 14px; }
+
+/* Ranking */
+.ranking-list { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 10px; }
+.rank-row {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 12px;
+}
+.rank-row.me { border-color: var(--accent); box-shadow: inset 0 0 16px rgba(255, 213, 79, .15); }
+.rank-pos { grid-row: span 2; font-size: 22px; text-align: center; color: var(--muted); }
+.rank-pos.gold { color: #ffd54f; }
+.rank-pos.silver { color: #c9cace; }
+.rank-pos.bronze { color: #d38b4f; }
+.rank-name { font-size: 13px; }
+.rank-xp { grid-row: span 2; font-size: 15px; color: var(--accent); }
+.rank-meta { font-size: 9px; color: var(--muted); }
 
 /* Trophies */
 .trophies-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }

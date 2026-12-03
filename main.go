@@ -5,7 +5,8 @@
 //
 //	-addr / SC25K_ADDR       listen address           (default ":8080"; PORT is honoured too)
 //	-db   / SC25K_DB         SQLite database file     (default "data/sc25k.db")
-//	SC25K_PASSWORD           enable HTTP Basic Auth   (any username, this password)
+//	SC25K_PASSWORD           outer HTTP Basic Auth    (any username, this password)
+//	SC25K_CLIENT_IP_HEADER   trusted proxy header with the client IP (login rate limit)
 //	SC25K_PHOTOS_DIR         run photo directory      (default "<db dir>/photos")
 //	SC25K_DEV_STATIC         serve UI from this dir   (development only)
 //	SC25K_LOG_FORMAT         "text" (default) or "json"
@@ -76,6 +77,8 @@ func run() error {
 		Static:   static,
 		PhotoDir: photoDir,
 		Logger:   logger,
+
+		ClientIPHeader: os.Getenv("SC25K_CLIENT_IP_HEADER"),
 	})
 	srv := &http.Server{
 		Addr:              *addr,

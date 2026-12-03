@@ -47,7 +47,8 @@ func (s *Server) handlePutPhoto(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	old, err := s.store.RunPhoto(r.Context(), id)
+	userID := currentUser(r).ID
+	old, err := s.store.RunPhoto(r.Context(), userID, id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -74,13 +75,13 @@ func (s *Server) handlePutPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	img = downscale(img, maxPhotoSide)
 
-	before := s.badgesOrNil(r)
+	before := s.badgesOrNil(r, userID)
 	file := fmt.Sprintf("run-%d-%d.jpg", id, time.Now().UnixNano())
 	if err := writeJPEG(s.photoPath(file), img); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	url, err := s.store.SetRunPhoto(r.Context(), id, file)
+	url, err := s.store.SetRunPhoto(r.Context(), userID, id, file)
 	if err != nil {
 		os.Remove(s.photoPath(file))
 		s.fail(w, r, err)
@@ -89,7 +90,7 @@ func (s *Server) handlePutPhoto(w http.ResponseWriter, r *http.Request) {
 	if old != "" {
 		os.Remove(s.photoPath(old))
 	}
-	respondJSON(w, http.StatusOK, map[string]any{"photoUrl": url, "newBadges": s.newBadges(r, before)})
+	respondJSON(w, http.StatusOK, map[string]any{"photoUrl": url, "newBadges": s.newBadges(r, userID, before)})
 }
 
 func (s *Server) handleGetPhoto(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +98,7 @@ func (s *Server) handleGetPhoto(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	file, err := s.store.RunPhoto(r.Context(), id)
+	file, err := s.store.RunPhoto(r.Context(), currentUser(r).ID, id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -127,12 +128,13 @@ func (s *Server) handleDeletePhoto(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	old, err := s.store.RunPhoto(r.Context(), id)
+	userID := currentUser(r).ID
+	old, err := s.store.RunPhoto(r.Context(), userID, id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if _, err := s.store.SetRunPhoto(r.Context(), id, ""); err != nil {
+	if _, err := s.store.SetRunPhoto(r.Context(), userID, id, ""); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -140,6 +142,15 @@ func (s *Server) handleDeletePhoto(w http.ResponseWriter, r *http.Request) {
 		os.Remove(s.photoPath(old))
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// removePhotos deletes photo files of a removed runner (best effort).
+func (s *Server) removePhotos(files []string) {
+	for _, f := range files {
+		if err := os.Remove(s.photoPath(f)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			s.log.Warn("remove photo", "file", f, "err", err)
+		}
+	}
 }
 
 // writeJPEG encodes img to a temp file and renames it into place, so a crash

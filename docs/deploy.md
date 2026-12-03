@@ -1,14 +1,19 @@
 # Deploying SC25K
 
 SC25K is one process plus one SQLite file. Anything that can run a Linux
-binary or a container and keep a file on disk can host it. Two tested paths:
+binary or a container and keep a file on disk can host it. Two documented paths (written
+from the platform docs; **not yet exercised on a real server**):
 
 - **[Fly.io](#flyio)** — container + persistent volume, HTTPS included.
 - **[Your own VPS](#vps-systemd--caddy)** — binary + systemd + Caddy for HTTPS.
 
-> **Set a password when the app is on the internet.** There are no accounts:
-> anyone who can open the URL can log runs. `SC25K_PASSWORD` turns on HTTP
-> Basic Auth (any username + that password); the browser remembers it.
+> **Finish setup immediately.** Until the first player is created, whoever
+> opens the URL first becomes the admin and owns any existing history. On the
+> internet, deploy with `SC25K_PASSWORD` set (an outer HTTP Basic Auth gate),
+> create your player, then keep or remove the gate.
+>
+> `SC25K_CLIENT_IP_HEADER` must only name a header your proxy overwrites or
+> appends to; leave it empty when the app is reached directly.
 
 ---
 
@@ -35,10 +40,10 @@ Notes:
 
 - Keep **one machine**. SQLite lives on a single volume; `fly scale count 1`.
   The machine stops when idle and starts on the next request
-  (`auto_stop_machines`), which keeps it in the free/cheapest tier.
+  (`auto_stop_machines`), which keeps costs down.
 - Health checks hit `/healthz`.
 - Logs: `fly logs` (JSON, one line per API request).
-- Shell into the machine: `fly ssh console` (the DB is at `/data/sc25k.db`).
+- The image has no shell; the DB is at `/data/sc25k.db` on the volume.
 
 ### Backups on Fly
 
@@ -63,7 +68,7 @@ or copy the `-wal` file too).
 
 ## VPS (systemd + Caddy)
 
-Tested on Debian/Ubuntu; any systemd distro works.
+Written for Debian/Ubuntu; other systemd distros should be similar.
 
 ### 1. Build and copy the binary
 

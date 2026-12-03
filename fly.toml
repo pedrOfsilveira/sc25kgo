@@ -14,6 +14,7 @@ primary_region = "gru"   # São Paulo; pick the region closest to you
   SC25K_DB = "/data/sc25k.db"
   SC25K_LOG_FORMAT = "json"
   PORT = "8080"
+  SC25K_CLIENT_IP_HEADER = "Fly-Client-IP"
 
 [[mounts]]
   source = "sc25k_data"

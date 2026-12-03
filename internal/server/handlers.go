@@ -90,7 +90,7 @@ func (s *Server) handleGetStage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
-	p, err := s.store.GetProgress(r.Context())
+	p, err := s.store.GetProgress(r.Context(), currentUser(r).ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -108,7 +108,7 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	runs, err := s.store.ListRuns(r.Context(), limit)
+	runs, err := s.store.ListRuns(r.Context(), currentUser(r).ID, limit)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -121,13 +121,14 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	before := s.badgesOrNil(r)
-	run, err := s.store.RecordRun(r.Context(), in)
+	userID := currentUser(r).ID
+	before := s.badgesOrNil(r, userID)
+	run, err := s.store.RecordRun(r.Context(), userID, in)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	profile, err := s.store.GetProfile(r.Context())
+	profile, err := s.store.GetProfile(r.Context(), userID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -135,12 +136,12 @@ func (s *Server) handleCreateRun(w http.ResponseWriter, r *http.Request) {
 	respondJSON(w, http.StatusCreated, map[string]any{
 		"run":       run,
 		"profile":   profile,
-		"newBadges": s.newBadges(r, before),
+		"newBadges": s.newBadges(r, userID, before),
 	})
 }
 
 func (s *Server) handleBadges(w http.ResponseWriter, r *http.Request) {
-	badges, err := s.store.Badges(r.Context())
+	badges, err := s.store.Badges(r.Context(), currentUser(r).ID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -150,8 +151,8 @@ func (s *Server) handleBadges(w http.ResponseWriter, r *http.Request) {
 
 // badgesOrNil snapshots badges before a change. Badges are a bonus: if they
 // can't be computed the request still succeeds, just without "newBadges".
-func (s *Server) badgesOrNil(r *http.Request) []store.Badge {
-	b, err := s.store.Badges(r.Context())
+func (s *Server) badgesOrNil(r *http.Request, userID int) []store.Badge {
+	b, err := s.store.Badges(r.Context(), userID)
 	if err != nil {
 		s.log.Error("compute badges", "err", err)
 		return nil
@@ -160,11 +161,11 @@ func (s *Server) badgesOrNil(r *http.Request) []store.Badge {
 }
 
 // newBadges returns the ids unlocked since the before snapshot.
-func (s *Server) newBadges(r *http.Request, before []store.Badge) []string {
+func (s *Server) newBadges(r *http.Request, userID int, before []store.Badge) []string {
 	if before == nil {
 		return []string{}
 	}
-	after := s.badgesOrNil(r)
+	after := s.badgesOrNil(r, userID)
 	if after == nil {
 		return []string{}
 	}
@@ -172,12 +173,7 @@ func (s *Server) newBadges(r *http.Request, before []store.Badge) []string {
 }
 
 func (s *Server) handleGetProfile(w http.ResponseWriter, r *http.Request) {
-	p, err := s.store.GetProfile(r.Context())
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	respondJSON(w, http.StatusOK, p)
+	respondJSON(w, http.StatusOK, currentUser(r))
 }
 
 func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
@@ -185,7 +181,7 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &patch) {
 		return
 	}
-	p, err := s.store.UpdateProfile(r.Context(), patch)
+	p, err := s.store.UpdateProfile(r.Context(), currentUser(r).ID, patch)
 	if err != nil {
 		s.fail(w, r, err)
 		return

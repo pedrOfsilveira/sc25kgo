@@ -125,10 +125,10 @@ func TestNewlyUnlocked(t *testing.T) {
 func TestStoreBadges(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
-	if _, err := s.RecordRun(ctx, RunInput{StageID: 1, Status: StatusCompleted, ElapsedSeconds: 1800}); err != nil {
+	if _, err := s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCompleted, ElapsedSeconds: 1800}); err != nil {
 		t.Fatal(err)
 	}
-	badges, err := s.Badges(ctx)
+	badges, err := s.Badges(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}

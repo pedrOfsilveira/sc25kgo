@@ -13,6 +13,7 @@ ExecStart=/usr/local/bin/sc25k -addr 127.0.0.1:8080 -db /var/lib/sc25k/sc25k.db
 # Optional: put SC25K_PASSWORD=... in this file (chmod 600).
 EnvironmentFile=-/etc/sc25k.env
 Environment=SC25K_LOG_FORMAT=json
+Environment=SC25K_CLIENT_IP_HEADER=X-Forwarded-For
 
 DynamicUser=yes
 StateDirectory=sc25k

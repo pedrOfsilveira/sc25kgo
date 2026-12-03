@@ -27,10 +27,12 @@ type Stage struct {
 	Intervals []Interval `json:"intervals"`
 }
 
-// Profile is the local runner.
+// Profile is a runner (a row of users) as the UI sees it.
 type Profile struct {
+	ID               int    `json:"id"`
 	Name             string `json:"name"`
 	XP               int    `json:"xp"`
+	IsAdmin          bool   `json:"isAdmin"`
 	SoundEnabled     bool   `json:"soundEnabled"`
 	VibrationEnabled bool   `json:"vibrationEnabled"`
 	CreatedAt        string `json:"createdAt"`
@@ -74,7 +76,7 @@ func photoURL(runID int, file string) string {
 	return fmt.Sprintf("/api/runs/%d/photo?v=%s", runID, file)
 }
 
-// Progress summarises where the runner is in the program.
+// Progress summarises where a runner is in the program.
 type Progress struct {
 	Profile           Profile       `json:"profile"`
 	CompletedStageIDs []int         `json:"completedStageIds"`
@@ -153,33 +155,56 @@ func (s *Store) GetStage(ctx context.Context, id int) (Stage, error) {
 	return stage, rows.Err()
 }
 
-// GetProfile returns the local profile.
-func (s *Store) GetProfile(ctx context.Context) (Profile, error) {
-	return getProfile(ctx, s.db)
-}
-
 type querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-func getProfile(ctx context.Context, q querier) (Profile, error) {
+const profileSelect = `
+	SELECT id, name, xp, is_admin, sound_enabled, vibration_enabled, created_at
+	FROM users`
+
+func scanProfile(row scanner) (Profile, error) {
 	var p Profile
-	err := q.QueryRowContext(ctx, `
-		SELECT name, xp, sound_enabled, vibration_enabled, created_at
-		FROM profile WHERE id = 1`,
-	).Scan(&p.Name, &p.XP, &p.SoundEnabled, &p.VibrationEnabled, &p.CreatedAt)
-	if err != nil {
-		return Profile{}, fmt.Errorf("get profile: %w", err)
+	err := row.Scan(&p.ID, &p.Name, &p.XP, &p.IsAdmin, &p.SoundEnabled, &p.VibrationEnabled, &p.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Profile{}, ErrNotFound
 	}
-	return p, nil
+	return p, err
+}
+
+func getProfile(ctx context.Context, q querier, userID int) (Profile, error) {
+	p, err := scanProfile(q.QueryRowContext(ctx, profileSelect+" WHERE id = ?", userID))
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return Profile{}, fmt.Errorf("get profile %d: %w", userID, err)
+	}
+	return p, err
+}
+
+// GetProfile returns a runner's profile, or ErrNotFound.
+func (s *Store) GetProfile(ctx context.Context, userID int) (Profile, error) {
+	return getProfile(ctx, s.db, userID)
+}
+
+// normalizeName trims and upper-cases a display name and checks its length.
+func normalizeName(name string) (string, error) {
+	name = strings.ToUpper(strings.TrimSpace(name))
+	if n := utf8.RuneCountInString(name); n < 1 || n > 24 {
+		return "", invalid("name must be 1 to 24 characters")
+	}
+	return name, nil
+}
+
+// isUniqueViolation reports a UNIQUE constraint failure (duplicate name).
+func isUniqueViolation(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
 }
 
 // UpdateProfile applies the non-nil fields of patch and returns the result.
-func (s *Store) UpdateProfile(ctx context.Context, patch ProfilePatch) (Profile, error) {
+func (s *Store) UpdateProfile(ctx context.Context, userID int, patch ProfilePatch) (Profile, error) {
 	if patch.Name != nil {
-		name := strings.ToUpper(strings.TrimSpace(*patch.Name))
-		if n := utf8.RuneCountInString(name); n < 1 || n > 24 {
-			return Profile{}, invalid("name must be 1 to 24 characters")
+		name, err := normalizeName(*patch.Name)
+		if err != nil {
+			return Profile{}, err
 		}
 		patch.Name = &name
 	}
@@ -187,25 +212,28 @@ func (s *Store) UpdateProfile(ctx context.Context, patch ProfilePatch) (Profile,
 	var p Profile
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `
-			UPDATE profile SET
+			UPDATE users SET
 				name              = COALESCE(?, name),
 				sound_enabled     = COALESCE(?, sound_enabled),
 				vibration_enabled = COALESCE(?, vibration_enabled)
-			WHERE id = 1`,
-			patch.Name, patch.SoundEnabled, patch.VibrationEnabled,
+			WHERE id = ?`,
+			patch.Name, patch.SoundEnabled, patch.VibrationEnabled, userID,
 		); err != nil {
+			if isUniqueViolation(err) {
+				return invalid("that name is already taken")
+			}
 			return fmt.Errorf("update profile: %w", err)
 		}
 		var err error
-		p, err = getProfile(ctx, tx)
+		p, err = getProfile(ctx, tx, userID)
 		return err
 	})
 	return p, err
 }
 
-// RecordRun validates a finished workout, computes its reward and stores it.
-// The run insert and the XP update happen in a single transaction.
-func (s *Store) RecordRun(ctx context.Context, in RunInput) (RunRecord, error) {
+// RecordRun validates a finished workout, computes its reward and stores it
+// for userID. The run insert and the XP update happen in one transaction.
+func (s *Store) RecordRun(ctx context.Context, userID int, in RunInput) (RunRecord, error) {
 	if in.Status != StatusCompleted && in.Status != StatusCanceled {
 		return RunRecord{}, invalid(`status must be "completed" or "canceled"`)
 	}
@@ -241,27 +269,31 @@ func (s *Store) RecordRun(ctx context.Context, in RunInput) (RunRecord, error) {
 
 	err = s.inTx(ctx, func(tx *sql.Tx) error {
 		if err := tx.QueryRowContext(ctx, `
-			SELECT EXISTS (SELECT 1 FROM runs WHERE stage_id = ? AND status = 'completed')`,
-			stage.ID,
+			SELECT EXISTS (SELECT 1 FROM runs
+			               WHERE user_id = ? AND stage_id = ? AND status = 'completed')`,
+			userID, stage.ID,
 		).Scan(&rec.IsRepeat); err != nil {
 			return fmt.Errorf("check repeat: %w", err)
 		}
 		rec.XPEarned = Reward(stage.Week, stage.Day, in.Status, progress, rec.IsRepeat)
 
 		if err := tx.QueryRowContext(ctx, `
-			INSERT INTO runs (stage_id, status, completed_seconds, elapsed_seconds,
+			INSERT INTO runs (user_id, stage_id, status, completed_seconds, elapsed_seconds,
 			                  progress, is_repeat, xp_earned)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			RETURNING id, created_at`,
-			stage.ID, rec.Status, rec.CompletedSeconds, rec.ElapsedSeconds,
+			userID, stage.ID, rec.Status, rec.CompletedSeconds, rec.ElapsedSeconds,
 			rec.Progress, rec.IsRepeat, rec.XPEarned,
 		).Scan(&rec.ID, &rec.CreatedAt); err != nil {
 			return fmt.Errorf("insert run: %w", err)
 		}
 
-		if _, err := tx.ExecContext(ctx,
-			"UPDATE profile SET xp = xp + ? WHERE id = 1", rec.XPEarned); err != nil {
+		res, err := tx.ExecContext(ctx, "UPDATE users SET xp = xp + ? WHERE id = ?", rec.XPEarned, userID)
+		if err != nil {
 			return fmt.Errorf("add xp: %w", err)
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return ErrNotFound
 		}
 		return nil
 	})
@@ -271,8 +303,8 @@ func (s *Store) RecordRun(ctx context.Context, in RunInput) (RunRecord, error) {
 	return rec, nil
 }
 
-// ListRuns returns the most recent runs, newest first.
-func (s *Store) ListRuns(ctx context.Context, limit int) ([]RunRecord, error) {
+// ListRuns returns a runner's most recent runs, newest first.
+func (s *Store) ListRuns(ctx context.Context, userID, limit int) ([]RunRecord, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT r.id, r.status, r.completed_seconds, r.elapsed_seconds, r.progress,
 		       r.is_repeat, r.xp_earned, r.created_at, r.photo,
@@ -280,8 +312,9 @@ func (s *Store) ListRuns(ctx context.Context, limit int) ([]RunRecord, error) {
 		       (SELECT COALESCE(SUM(duration), 0) FROM stage_cycles WHERE stage_id = s.id),
 		       (SELECT COALESCE(SUM(duration), 0) FROM stage_cycles WHERE stage_id = s.id AND type = 'run')
 		FROM runs r JOIN stages s ON s.id = r.stage_id
+		WHERE r.user_id = ?
 		ORDER BY r.created_at DESC, r.id DESC
-		LIMIT ?`, limit)
+		LIMIT ?`, userID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list runs: %w", err)
 	}
@@ -305,11 +338,12 @@ func (s *Store) ListRuns(ctx context.Context, limit int) ([]RunRecord, error) {
 	return runs, rows.Err()
 }
 
-// RunPhoto returns the photo file name of a run ("" if it has none), or
-// ErrNotFound if the run does not exist.
-func (s *Store) RunPhoto(ctx context.Context, runID int) (string, error) {
+// RunPhoto returns the photo file name of one of userID's runs ("" if it has
+// none), or ErrNotFound if the run does not exist or belongs to someone else.
+func (s *Store) RunPhoto(ctx context.Context, userID, runID int) (string, error) {
 	var photo string
-	err := s.db.QueryRowContext(ctx, "SELECT photo FROM runs WHERE id = ?", runID).Scan(&photo)
+	err := s.db.QueryRowContext(ctx,
+		"SELECT photo FROM runs WHERE id = ? AND user_id = ?", runID, userID).Scan(&photo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
@@ -319,10 +353,11 @@ func (s *Store) RunPhoto(ctx context.Context, runID int) (string, error) {
 	return photo, nil
 }
 
-// SetRunPhoto records the photo file name of a run ("" removes it) and
-// returns the photo URL. It returns ErrNotFound if the run does not exist.
-func (s *Store) SetRunPhoto(ctx context.Context, runID int, file string) (string, error) {
-	res, err := s.db.ExecContext(ctx, "UPDATE runs SET photo = ? WHERE id = ?", file, runID)
+// SetRunPhoto records the photo file name of one of userID's runs ("" removes
+// it) and returns the photo URL, or ErrNotFound.
+func (s *Store) SetRunPhoto(ctx context.Context, userID, runID int, file string) (string, error) {
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE runs SET photo = ? WHERE id = ? AND user_id = ?", file, runID, userID)
 	if err != nil {
 		return "", fmt.Errorf("set photo of run %d: %w", runID, err)
 	}
@@ -334,17 +369,18 @@ func (s *Store) SetRunPhoto(ctx context.Context, runID int, file string) (string
 	return photoURL(runID, file), nil
 }
 
-// GetProgress returns the profile, completed sessions and the next session.
-func (s *Store) GetProgress(ctx context.Context) (Progress, error) {
+// GetProgress returns a runner's profile, cleared sessions and next session.
+func (s *Store) GetProgress(ctx context.Context, userID int) (Progress, error) {
 	p := Progress{CompletedStageIDs: []int{}}
 
 	var err error
-	if p.Profile, err = s.GetProfile(ctx); err != nil {
+	if p.Profile, err = s.GetProfile(ctx, userID); err != nil {
 		return Progress{}, err
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT DISTINCT stage_id FROM runs WHERE status = 'completed' ORDER BY stage_id`)
+		SELECT DISTINCT stage_id FROM runs
+		WHERE user_id = ? AND status = 'completed' ORDER BY stage_id`, userID)
 	if err != nil {
 		return Progress{}, fmt.Errorf("completed stages: %w", err)
 	}
@@ -365,7 +401,7 @@ func (s *Store) GetProgress(ctx context.Context) (Progress, error) {
 	p.CompletedCount = len(p.CompletedStageIDs)
 
 	if err := s.db.QueryRowContext(ctx,
-		"SELECT COUNT(*), COALESCE(SUM(elapsed_seconds), 0) FROM runs",
+		"SELECT COUNT(*), COALESCE(SUM(elapsed_seconds), 0) FROM runs WHERE user_id = ?", userID,
 	).Scan(&p.TotalRuns, &p.TotalRunSeconds); err != nil {
 		return Progress{}, fmt.Errorf("run totals: %w", err)
 	}

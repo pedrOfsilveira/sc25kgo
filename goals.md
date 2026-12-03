@@ -24,8 +24,8 @@ The first release does one thing well: guide a runner through the complete
 
 | Supabase version            | Go version                                     |
 | --------------------------- | ---------------------------------------------- |
-| Supabase Postgres + RLS     | SQLite file, single local profile              |
-| Supabase Auth (accounts)    | None for the MVP; optional HTTP Basic Auth (`SC25K_PASSWORD`) when exposed on the internet |
+| Supabase Postgres + RLS     | SQLite file, every query scoped to the player              |
+| Supabase Auth (accounts)    | Name + password with session cookies; optional outer HTTP Basic Auth (`SC25K_PASSWORD`) when exposed on the internet |
 | Supabase Storage (photos)   | JPEG files on disk next to the database (optional photo per run) |
 | Plan in `src/data/treinos.js` | Plan in Go (`internal/store/plan.go`), seeded into SQLite at startup |
 | Random XP on the client     | Deterministic XP computed on the server        |
@@ -111,10 +111,10 @@ Reconsider only once the 27-session journey is reliable and in use:
       week/day, time) via the Web Share API or download.
 - [x] Photo evidence: optional photo per run, resized on the phone, re-encoded
       on the server (EXIF/GPS stripped), stored in `SC25K_PHOTOS_DIR`.
-- [ ] Multiple profiles on one instance (family use) — would bring back users
-      and a simple session cookie login.
+- [x] Multiple profiles on one instance: login, admin, private history.
 - [x] Badges: 11 trophies derived from run history (no extra tables),
       announced on unlock, shown in the profile.
 - [x] Languages: English + pt-BR (unaccented, the pixel fonts have no
       accents), auto-detected and switchable.
-- [ ] Ranking and shop — only meaningful with multiple profiles.
+- [x] Ranking by XP.
+- [ ] Shop.

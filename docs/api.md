@@ -9,7 +9,9 @@ All endpoints speak JSON. Errors always look like:
 | Status | Meaning |
 | ------ | ------- |
 | 400    | Invalid input (bad id, unknown field, failed validation) |
-| 401    | `SC25K_PASSWORD` is set and the request has no/incorrect Basic Auth |
+| 401    | Not logged in (or the outer `SC25K_PASSWORD` gate rejected the request) |
+| 403    | Admins only, or a cross-origin write was blocked |
+| 429    | Too many login attempts (10 per 15 min per client IP) |
 | 404    | Unknown stage, run or endpoint |
 | 413    | Photo upload too large |
 | 500    | Unexpected server error (details are only in the server log) |
@@ -28,6 +30,28 @@ Process and database health. Never requires authentication.
 ```
 
 Returns `503` when the database is unreachable.
+
+## Accounts
+
+Log in to get an HttpOnly session cookie (180 days). Everything below needs
+it, and runs, progress, badges and photos are always those of the logged-in
+player. Passwords are PBKDF2-SHA256 hashes; only a hash of the session token
+is stored.
+
+| Method | Path | Body | Notes |
+| ------ | ---- | ---- | ----- |
+| GET | `/api/auth/state` | | `{needsSetup, user}`; public |
+| POST | `/api/auth/setup` | `{name, password}` | First run only: claims player 1 as admin |
+| POST | `/api/auth/login` | `{name, password}` | Returns the profile |
+| POST | `/api/auth/logout` | | `204` |
+| POST | `/api/auth/password` | `{current, new}` | Logs out the other sessions |
+| GET | `/api/ranking` | | `[{id, name, xp, cleared, runs}]` by XP |
+| GET | `/api/users` | | Admin |
+| POST | `/api/users` | `{name, password, isAdmin}` | Admin |
+| DELETE | `/api/users/{id}` | | Admin; erases runs and photos |
+| PUT | `/api/users/{id}/password` | `{password}` | Admin; logs that player out |
+
+Profiles also carry `id` and `isAdmin`. Passwords are 6-128 characters.
 
 ## `GET /api/stages`
 

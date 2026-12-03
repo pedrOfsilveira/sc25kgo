@@ -12,7 +12,7 @@
  *
  * Bump CACHE when the precache list changes; old caches are deleted on activate.
  */
-const CACHE = 'sc25k-v2';
+const CACHE = 'sc25k-v3';
 
 const PRECACHE = [
   '/',

@@ -80,7 +80,7 @@ func TestReopenIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RecordRun(ctx, RunInput{StageID: 1, Status: StatusCompleted, ElapsedSeconds: 1800}); err != nil {
+	if _, err := s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCompleted, ElapsedSeconds: 1800}); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -95,7 +95,7 @@ func TestReopenIsIdempotent(t *testing.T) {
 	if len(stages) != 27 {
 		t.Errorf("got %d stages after reopen, want 27", len(stages))
 	}
-	runs, _ := s.ListRuns(ctx, 10)
+	runs, _ := s.ListRuns(ctx, 1, 10)
 	if len(runs) != 1 {
 		t.Errorf("got %d runs after reopen, want 1 (history must survive re-seed)", len(runs))
 	}
@@ -140,7 +140,7 @@ func TestRecordRunRulesAndProgress(t *testing.T) {
 	ctx := context.Background()
 
 	// Canceled halfway through week 1 day 1: partial XP, not completed.
-	r, err := s.RecordRun(ctx, RunInput{StageID: 1, Status: StatusCanceled, CompletedSeconds: 900, ElapsedSeconds: 950})
+	r, err := s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCanceled, CompletedSeconds: 900, ElapsedSeconds: 950})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,13 +148,13 @@ func TestRecordRunRulesAndProgress(t *testing.T) {
 		t.Errorf("canceled run = %+v", r)
 	}
 
-	p, _ := s.GetProgress(ctx)
+	p, _ := s.GetProgress(ctx, 1)
 	if p.CompletedCount != 0 || p.NextStage == nil || p.NextStage.ID != 1 || p.Profile.XP != 28 {
 		t.Errorf("progress after cancel = %+v", p)
 	}
 
 	// First completion: full XP, client-reported seconds are ignored.
-	r, err = s.RecordRun(ctx, RunInput{StageID: 1, Status: StatusCompleted, CompletedSeconds: 5, ElapsedSeconds: 1810})
+	r, err = s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCompleted, CompletedSeconds: 5, ElapsedSeconds: 1810})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestRecordRunRulesAndProgress(t *testing.T) {
 	}
 
 	// Repeat: half XP, progress unchanged.
-	r, err = s.RecordRun(ctx, RunInput{StageID: 1, Status: StatusCompleted, ElapsedSeconds: 1800})
+	r, err = s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCompleted, ElapsedSeconds: 1800})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestRecordRunRulesAndProgress(t *testing.T) {
 		t.Errorf("repeat completion = %+v", r)
 	}
 
-	p, _ = s.GetProgress(ctx)
+	p, _ = s.GetProgress(ctx, 1)
 	if p.CompletedCount != 1 || p.NextStage == nil || p.NextStage.ID != 2 {
 		t.Errorf("progress after completion = %+v", p)
 	}
@@ -179,7 +179,7 @@ func TestRecordRunRulesAndProgress(t *testing.T) {
 		t.Errorf("xp/runs = %d/%d", p.Profile.XP, p.TotalRuns)
 	}
 
-	runs, _ := s.ListRuns(ctx, 10)
+	runs, _ := s.ListRuns(ctx, 1, 10)
 	if len(runs) != 3 || runs[0].ID != r.ID {
 		t.Errorf("history not newest first: %+v", runs)
 	}
@@ -192,12 +192,12 @@ func TestRecordRunRollsBack(t *testing.T) {
 	ctx := context.Background()
 
 	if _, err := s.db.ExecContext(ctx, `
-		CREATE TRIGGER fail_xp BEFORE UPDATE OF xp ON profile
+		CREATE TRIGGER fail_xp BEFORE UPDATE OF xp ON users
 		BEGIN SELECT RAISE(ABORT, 'injected failure'); END`); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := s.RecordRun(ctx, RunInput{StageID: 1, Status: StatusCompleted, ElapsedSeconds: 1800})
+	_, err := s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCompleted, ElapsedSeconds: 1800})
 	if err == nil {
 		t.Fatal("expected RecordRun to fail")
 	}
@@ -209,7 +209,7 @@ func TestRecordRunRollsBack(t *testing.T) {
 	if runs != 0 {
 		t.Errorf("found %d runs after rollback, want 0", runs)
 	}
-	p, _ := s.GetProfile(ctx)
+	p, _ := s.GetProfile(ctx, 1)
 	if p.XP != 0 {
 		t.Errorf("xp = %d after rollback, want 0", p.XP)
 	}
@@ -218,7 +218,7 @@ func TestRecordRunRollsBack(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, "DROP TRIGGER fail_xp"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RecordRun(ctx, RunInput{StageID: 1, Status: StatusCompleted}); err != nil {
+	if _, err := s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCompleted}); err != nil {
 		t.Fatalf("RecordRun after rollback: %v", err)
 	}
 }
@@ -227,11 +227,11 @@ func TestRecordRunAllDoneHasNoNextStage(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 	for id := 1; id <= 27; id++ {
-		if _, err := s.RecordRun(ctx, RunInput{StageID: id, Status: StatusCompleted}); err != nil {
+		if _, err := s.RecordRun(ctx, 1, RunInput{StageID: id, Status: StatusCompleted}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	p, err := s.GetProgress(ctx)
+	p, err := s.GetProgress(ctx, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,14 +251,14 @@ func TestRecordRunValidation(t *testing.T) {
 	}
 	for _, in := range cases {
 		var ve *ValidationError
-		if _, err := s.RecordRun(ctx, in); !errors.As(err, &ve) {
+		if _, err := s.RecordRun(ctx, 1, in); !errors.As(err, &ve) {
 			t.Errorf("RecordRun(%+v) err = %v, want ValidationError", in, err)
 		}
 	}
-	if _, err := s.RecordRun(ctx, RunInput{StageID: 404, Status: StatusCompleted}); !errors.Is(err, ErrNotFound) {
+	if _, err := s.RecordRun(ctx, 1, RunInput{StageID: 404, Status: StatusCompleted}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown stage err = %v, want ErrNotFound", err)
 	}
-	p, _ := s.GetProfile(ctx)
+	p, _ := s.GetProfile(ctx, 1)
 	if p.XP != 0 {
 		t.Errorf("xp changed by invalid runs: %d", p.XP)
 	}
@@ -269,7 +269,7 @@ func TestUpdateProfile(t *testing.T) {
 	ctx := context.Background()
 
 	name, off := "  speedy  ", false
-	p, err := s.UpdateProfile(ctx, ProfilePatch{Name: &name, SoundEnabled: &off})
+	p, err := s.UpdateProfile(ctx, 1, ProfilePatch{Name: &name, SoundEnabled: &off})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestUpdateProfile(t *testing.T) {
 
 	empty := "   "
 	var ve *ValidationError
-	if _, err := s.UpdateProfile(ctx, ProfilePatch{Name: &empty}); !errors.As(err, &ve) {
+	if _, err := s.UpdateProfile(ctx, 1, ProfilePatch{Name: &empty}); !errors.As(err, &ve) {
 		t.Errorf("empty name err = %v, want ValidationError", err)
 	}
 }

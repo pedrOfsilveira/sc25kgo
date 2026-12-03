@@ -6,8 +6,11 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -15,6 +18,14 @@ import (
 	"github.com/pedrOfsilveira/sc25kgo/internal/store"
 )
 
+func TestMain(m *testing.M) {
+	store.SetFastHashingForTests()
+	os.Exit(m.Run())
+}
+
+// newTestServer starts the app on a temporary database. Unless password (the
+// outer Basic Auth gate) is set, it also completes setup, so srv.Client() is
+// logged in as the admin "ADMIN" / "secret1".
 func newTestServer(t *testing.T, password string) *httptest.Server {
 	t.Helper()
 	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "test.db"))
@@ -32,18 +43,39 @@ func newTestServer(t *testing.T, password string) *httptest.Server {
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
+
+	jar, _ := cookiejar.New(nil)
+	srv.Client().Jar = jar
+	if password == "" {
+		if code := call(t, srv, "POST", "/api/auth/setup", `{"name":"admin","password":"secret1"}`, nil); code != 201 {
+			t.Fatalf("setup = %d", code)
+		}
+	}
 	return srv
 }
 
-// call performs a request and decodes a JSON response into out (if non-nil).
+// newClient returns a client with its own cookie jar (a different browser).
+func newClient() *http.Client {
+	jar, _ := cookiejar.New(nil)
+	return &http.Client{Jar: jar}
+}
+
+// call performs a request as srv.Client() (the admin) and decodes a JSON
+// response into out (if non-nil).
 func call(t *testing.T, srv *httptest.Server, method, path, body string, out any) int {
+	t.Helper()
+	return callAs(t, srv.Client(), srv, method, path, body, out)
+}
+
+// callAs is call with an explicit client.
+func callAs(t *testing.T, c *http.Client, srv *httptest.Server, method, path, body string, out any) int {
 	t.Helper()
 	req, err := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := srv.Client().Do(req)
+	res, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +197,7 @@ func TestBasicAuth(t *testing.T) {
 		t.Errorf("healthz must stay open, got %d", code)
 	}
 
-	req, _ := http.NewRequest("GET", srv.URL+"/api/progress", nil)
+	req, _ := http.NewRequest("GET", srv.URL+"/api/auth/state", nil)
 	req.SetBasicAuth("runner", "s3cret")
 	res, err := srv.Client().Do(req)
 	if err != nil {
@@ -174,6 +206,127 @@ func TestBasicAuth(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != 200 {
 		t.Errorf("with credentials = %d, want 200", res.StatusCode)
+	}
+}
+
+func TestAuthFlow(t *testing.T) {
+	srv := newTestServer(t, "")
+	anon := newClient()
+
+	var state struct {
+		NeedsSetup bool           `json:"needsSetup"`
+		User       *store.Profile `json:"user"`
+	}
+	callAs(t, anon, srv, "GET", "/api/auth/state", "", &state)
+	if state.NeedsSetup || state.User != nil {
+		t.Errorf("anonymous state = %+v", state)
+	}
+	if code := callAs(t, anon, srv, "GET", "/api/progress", "", nil); code != 401 {
+		t.Errorf("anonymous /api/progress = %d, want 401", code)
+	}
+	if code := callAs(t, anon, srv, "POST", "/api/auth/setup", `{"name":"x","password":"secret2"}`, nil); code != 400 {
+		t.Errorf("second setup = %d, want 400", code)
+	}
+	if code := callAs(t, anon, srv, "POST", "/api/auth/login", `{"name":"admin","password":"wrong!!"}`, nil); code != 401 {
+		t.Errorf("bad password = %d, want 401", code)
+	}
+	if code := callAs(t, anon, srv, "POST", "/api/auth/login", `{"name":"admin","password":"secret1"}`, nil); code != 200 {
+		t.Fatalf("login = %d", code)
+	}
+	callAs(t, anon, srv, "GET", "/api/auth/state", "", &state)
+	if state.User == nil || state.User.Name != "ADMIN" {
+		t.Errorf("logged-in state = %+v", state)
+	}
+	if code := callAs(t, anon, srv, "POST", "/api/auth/logout", "", nil); code != 204 {
+		t.Errorf("logout = %d", code)
+	}
+	if code := callAs(t, anon, srv, "GET", "/api/progress", "", nil); code != 401 {
+		t.Errorf("after logout = %d, want 401", code)
+	}
+}
+
+func TestLoginRateLimit(t *testing.T) {
+	srv := newTestServer(t, "")
+	anon := newClient()
+	for i := 0; i < maxLoginFailures; i++ {
+		callAs(t, anon, srv, "POST", "/api/auth/login", `{"name":"admin","password":"nope!!"}`, nil)
+	}
+	// Even the right password is refused while blocked.
+	if code := callAs(t, anon, srv, "POST", "/api/auth/login", `{"name":"admin","password":"secret1"}`, nil); code != 429 {
+		t.Errorf("after %d failures = %d, want 429", maxLoginFailures, code)
+	}
+}
+
+func TestPlayersAndRanking(t *testing.T) {
+	srv := newTestServer(t, "")
+
+	var ana store.Profile
+	if code := call(t, srv, "POST", "/api/users", `{"name":"ana","password":"secret2"}`, &ana); code != 201 || ana.IsAdmin {
+		t.Fatalf("create user = %d %+v", code, ana)
+	}
+	if code := call(t, srv, "POST", "/api/users", `{"name":"Ana","password":"secret3"}`, nil); code != 400 {
+		t.Errorf("duplicate name = %d, want 400", code)
+	}
+
+	anaClient := newClient()
+	if code := callAs(t, anaClient, srv, "POST", "/api/auth/login", `{"name":"ana","password":"secret2"}`, nil); code != 200 {
+		t.Fatalf("ana login = %d", code)
+	}
+	if code := callAs(t, anaClient, srv, "GET", "/api/users", "", nil); code != 403 {
+		t.Errorf("non-admin /api/users = %d, want 403", code)
+	}
+	var created struct {
+		Run store.RunRecord `json:"run"`
+	}
+	callAs(t, anaClient, srv, "POST", "/api/runs", `{"stageId":1,"status":"completed"}`, &created)
+
+	// The admin doesn't see Ana's runs or photos, but sees her in the ranking.
+	var runs []store.RunRecord
+	call(t, srv, "GET", "/api/runs", "", &runs)
+	if len(runs) != 0 {
+		t.Errorf("admin sees %d of ana's runs", len(runs))
+	}
+	if code := call(t, srv, "GET", "/api/runs/"+strconv.Itoa(created.Run.ID)+"/photo", "", nil); code != 404 {
+		t.Errorf("admin reading ana's photo = %d, want 404", code)
+	}
+	var ranking []store.RankEntry
+	call(t, srv, "GET", "/api/ranking", "", &ranking)
+	if len(ranking) != 2 || ranking[0].Name != "ANA" || ranking[0].XP != 115 {
+		t.Errorf("ranking = %+v", ranking)
+	}
+
+	// Password reset logs Ana out; deleting her removes her from the ranking.
+	path := "/api/users/" + strconv.Itoa(ana.ID)
+	if code := call(t, srv, "PUT", path+"/password", `{"password":"newpass1"}`, nil); code != 204 {
+		t.Errorf("reset password = %d", code)
+	}
+	if code := callAs(t, anaClient, srv, "GET", "/api/progress", "", nil); code != 401 {
+		t.Errorf("ana still logged in after reset = %d", code)
+	}
+	if code := call(t, srv, "DELETE", "/api/users/1", "", nil); code != 400 {
+		t.Errorf("admin deleting self = %d, want 400", code)
+	}
+	if code := call(t, srv, "DELETE", path, "", nil); code != 204 {
+		t.Errorf("delete ana = %d", code)
+	}
+	call(t, srv, "GET", "/api/ranking", "", &ranking)
+	if len(ranking) != 1 {
+		t.Errorf("ranking after delete = %+v", ranking)
+	}
+}
+
+func TestCrossOriginBlocked(t *testing.T) {
+	srv := newTestServer(t, "")
+	req, _ := http.NewRequest("POST", srv.URL+"/api/runs", strings.NewReader(`{"stageId":1,"status":"completed"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "https://evil.example")
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 403 {
+		t.Errorf("cross-origin POST = %d, want 403", res.StatusCode)
 	}
 }
 

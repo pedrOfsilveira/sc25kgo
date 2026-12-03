@@ -22,6 +22,24 @@
   </div>
 
   <main id="app">
+    <!-- AUTH: first-run setup or login --------------------------------------- -->
+    <section id="view-auth" class="view auth" hidden>
+      <h1 id="auth-title" class="select street-font snes-blink"></h1>
+      <form id="auth-form" class="retro-panel panel-body auth-form" autocomplete="on">
+        <p id="auth-hint" class="alien-font caption auth-hint"></p>
+        <label class="alien-font caption" for="auth-name" data-i18n="name">NAME</label>
+        <input id="auth-name" class="retro-input snes-font" name="username" autocomplete="username" maxlength="24" required>
+        <label class="alien-font caption" for="auth-password" data-i18n="password">PASSWORD</label>
+        <input id="auth-password" class="retro-input snes-font" name="password" type="password" minlength="6" maxlength="128" required>
+        <div id="auth-confirm-row" hidden>
+          <label class="alien-font caption" for="auth-confirm" data-i18n="confirmPassword">CONFIRM PASSWORD</label>
+          <input id="auth-confirm" class="retro-input snes-font" type="password" autocomplete="new-password" minlength="6" maxlength="128">
+        </div>
+        <p id="auth-error" class="alien-font caption text-negative" role="alert" hidden></p>
+        <button id="auth-submit" class="border-btn alien-font text-accent auth-submit" type="submit"></button>
+      </form>
+    </section>
+
     <!-- HOME: stage select ------------------------------------------------ -->
     <section id="view-home" class="view">
       <button id="help-btn" class="border-btn help-btn alien-font" type="button" data-i18n-aria="help" aria-label="Help">?</button>
@@ -48,6 +66,12 @@
     <section id="view-history" class="view" hidden>
       <h1 class="page-title star-font" data-i18n="memoryCard">MEMORY CARD</h1>
       <div id="history-list" class="history-list"></div>
+    </section>
+
+    <!-- RANKING ----------------------------------------------------------- -->
+    <section id="view-ranking" class="view" hidden>
+      <h1 class="page-title star-font" data-i18n="ranking">RANKING</h1>
+      <div id="ranking-list" class="ranking-list"></div>
     </section>
 
     <!-- PROFILE ----------------------------------------------------------- -->
@@ -85,6 +109,29 @@
           <button id="lang-btn" class="border-btn alien-font text-accent" type="button">ENGLISH</button>
         </div>
         <button id="replay-tutorial" class="border-btn alien-font text-info" type="button" data-i18n="replayTutorial">REPLAY TUTORIAL</button>
+      </div>
+
+      <form id="password-form" class="retro-panel panel-body stack-form">
+        <span class="alien-font caption" data-i18n="changePassword">CHANGE PASSWORD</span>
+        <input id="pw-current" class="retro-input snes-font" type="password" autocomplete="current-password" data-i18n-placeholder="currentPassword" required>
+        <input id="pw-new" class="retro-input snes-font" type="password" autocomplete="new-password" minlength="6" maxlength="128" data-i18n-placeholder="newPassword" required>
+        <div class="form-actions">
+          <button class="border-btn alien-font text-accent" type="submit" data-i18n="save">SAVE</button>
+          <button id="logout-btn" class="border-btn alien-font text-negative" type="button" data-i18n="logout">LOGOUT</button>
+        </div>
+      </form>
+
+      <!-- Admins only: manage the players of this instance -->
+      <div id="players-panel" class="retro-panel panel-body" hidden>
+        <span class="alien-font caption" data-i18n="players">PLAYERS</span>
+        <div id="players-list" class="players-list"></div>
+        <form id="new-player-form" class="stack-form new-player">
+          <span class="alien-font caption" data-i18n="addPlayer">ADD PLAYER</span>
+          <input id="np-name" class="retro-input snes-font" maxlength="24" autocomplete="off" data-i18n-placeholder="name" required>
+          <input id="np-password" class="retro-input snes-font" type="password" autocomplete="new-password" minlength="6" maxlength="128" data-i18n-placeholder="password" required>
+          <label class="toggle alien-font"><input type="checkbox" id="np-admin"><span class="toggle-box"></span> <span data-i18n="adminLabel">ADMIN</span></label>
+          <button class="border-btn alien-font text-accent" type="submit" data-i18n="create">CREATE</button>
+        </form>
       </div>
     </section>
 
@@ -159,6 +206,11 @@
       </button>
       <button class="controller-port" type="button" data-view="history">
         <span class="label" data-i18n="navMemory">MEMORY</span>
+        <span class="port-hole"><span class="pin-holes"></span></span>
+        <span class="plug-connector"><span class="cable-tail"></span></span>
+      </button>
+      <button class="controller-port" type="button" data-view="ranking">
+        <span class="label" data-i18n="navRanking">RANKING</span>
         <span class="port-hole"><span class="pin-holes"></span></span>
         <span class="plug-connector"><span class="cable-tail"></span></span>
       </button>
@@ -282,6 +334,23 @@
       <button id="photo-remove" class="border-btn alien-font text-negative" type="button" data-i18n="remove">REMOVE</button>
       <button class="border-btn alien-font text-info" type="button" data-close data-i18n="close">CLOSE</button>
     </div>
+  </dialog>
+
+  <!-- Generic question dialog (confirmations, admin password reset). -->
+  <dialog id="dlg-ask" class="retro-dialog">
+    <form method="dialog">
+      <div class="dialog-card-header">
+        <div id="ask-title" class="star-font text-accent dialog-title-sm"></div>
+      </div>
+      <div class="dialog-card-body">
+        <p id="ask-message" class="alien-font"></p>
+        <input id="ask-input" class="retro-input snes-font" type="password" autocomplete="new-password" minlength="6" maxlength="128" hidden>
+      </div>
+      <div class="dialog-card-actions">
+        <button id="ask-cancel" value="cancel" class="border-btn alien-font text-info" type="button" data-i18n="cancel">CANCEL</button>
+        <button id="ask-ok" value="ok" class="border-btn alien-font text-negative" type="submit" data-i18n="yes">YES</button>
+      </div>
+    </form>
   </dialog>
 
   <!-- One hidden file input serves every "add photo" button. -->
