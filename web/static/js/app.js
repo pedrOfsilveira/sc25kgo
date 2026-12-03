@@ -542,6 +542,7 @@
         input.value = '';
       };
       dlg.oncancel = () => resolve(null); // Esc
+      $('#ask-cancel').onclick = () => { dlg.close(); resolve(null); };
       dlg.showModal();
     });
   }
