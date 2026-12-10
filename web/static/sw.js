@@ -12,7 +12,7 @@
  *
  * Bump CACHE when the precache list changes; old caches are deleted on activate.
  */
-const CACHE = 'sc25k-v4';
+const CACHE = 'sc25k-v5';
 
 const PRECACHE = [
   '/',
@@ -79,6 +79,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (url.pathname === '/healthz' || url.pathname === '/sw.js') return;
+  if (url.pathname.startsWith('/api/admin/')) return; // backups: never cache
 
   if (/^\/api\/runs\/\d+\/photo$/.test(url.pathname)) {
     event.respondWith(cacheFirst(request));

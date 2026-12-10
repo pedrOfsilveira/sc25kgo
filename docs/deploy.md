@@ -127,6 +127,14 @@ docker run -d --name sc25k --restart unless-stopped \
 
 ## Backups
 
+The simplest backup: log in as an admin, open PROFILE → PLAYERS and press
+**DOWNLOAD BACKUP**. You get a zip with a consistent copy of the database and
+every photo, taken while the app keeps running. To restore, stop the app,
+unzip it into the data directory (`sc25k.db` plus `photos/`), delete any
+`sc25k.db-wal` / `sc25k.db-shm` there, and start the app.
+
+For automatic backups on a server, use the options below.
+
 The whole state is the SQLite database plus the `photos/` directory next to
 it (`/data/photos` on Fly, `/var/lib/sc25k/photos` on the VPS). Photos are
 plain JPEG files that are never modified after upload, so `cp -r` / `rsync`

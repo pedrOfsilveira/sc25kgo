@@ -119,4 +119,5 @@ Reconsider only once the 27-session journey is reliable and in use:
 - [x] Languages: English + pt-BR (unaccented, the pixel fonts have no
       accents), auto-detected and switchable.
 - [x] Ranking by XP.
+- [x] Admin backup download (database + photos in one zip).
 - [ ] Shop.

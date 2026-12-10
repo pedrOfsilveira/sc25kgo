@@ -1,7 +1,9 @@
 package server
 
 import (
+	"archive/zip"
 	"bytes"
+	"context"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -9,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -117,5 +121,58 @@ func TestDownscaleKeepsSmallImages(t *testing.T) {
 	tall := downscale(image.NewRGBA(image.Rect(0, 0, 800, 3200)), 1600)
 	if b := tall.Bounds(); b.Dx() != 400 || b.Dy() != 1600 {
 		t.Errorf("tall image scaled to %dx%d, want 400x1600", b.Dx(), b.Dy())
+	}
+}
+
+func TestBackup(t *testing.T) {
+	srv := newTestServer(t, "")
+	call(t, srv, "POST", "/api/runs", `{"stageId":1,"status":"completed"}`, nil)
+	if res := do(t, srv, "PUT", "/api/runs/1/photo", pngBytes(t, 20, 20)); res.StatusCode != 200 {
+		t.Fatalf("upload = %d", res.StatusCode)
+	}
+
+	res := do(t, srv, "GET", "/api/admin/backup", nil)
+	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "application/zip" {
+		t.Fatalf("backup = %d %s", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	body, _ := io.ReadAll(res.Body)
+	zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	var dbFile *zip.File
+	for _, f := range zr.File {
+		names = append(names, f.Name)
+		if f.Name == "sc25k.db" {
+			dbFile = f
+		}
+	}
+	if dbFile == nil || len(zr.File) != 2 || !strings.HasPrefix(zr.File[1].Name, "photos/run-1-") {
+		t.Fatalf("zip contents = %v", names)
+	}
+
+	// The database copy opens and holds the run.
+	path := filepath.Join(t.TempDir(), "restored.db")
+	rc, _ := dbFile.Open()
+	out, _ := os.Create(path)
+	io.Copy(out, rc)
+	rc.Close()
+	out.Close()
+	restored, err := store.Open(context.Background(), path)
+	if err != nil {
+		t.Fatalf("open restored backup: %v", err)
+	}
+	defer restored.Close()
+	if runs, _ := restored.ListRuns(context.Background(), 1, 10); len(runs) != 1 {
+		t.Errorf("restored backup has %d runs, want 1", len(runs))
+	}
+
+	// Players who are not admins can't download it.
+	call(t, srv, "POST", "/api/users", `{"name":"ana","password":"secret2"}`, nil)
+	ana := newClient()
+	callAs(t, ana, srv, "POST", "/api/auth/login", `{"name":"ana","password":"secret2"}`, nil)
+	if code := callAs(t, ana, srv, "GET", "/api/admin/backup", "", nil); code != 403 {
+		t.Errorf("non-admin backup = %d, want 403", code)
 	}
 }

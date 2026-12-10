@@ -82,6 +82,7 @@ localStorage.setItem('sc25k.workout', JSON.stringify(w)); location.reload();
 - [ ] The new player starts at 0 XP, has an empty MEMORY and no PLAYERS panel.
 - [ ] After logout the next player sees none of the previous one's data, offline too.
 - [ ] RANKING lists everyone and highlights you.
+- [ ] DOWNLOAD BACKUP gives a zip; restoring it into an empty data dir brings back players, runs and photos.
 
 ### Trophies and language
 

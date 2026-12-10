@@ -182,6 +182,8 @@ window.SC25K_I18N = {
     resetPlayer: 'NEW PASSWORD FOR {name}',
     resetPlayerMsg: 'THEY WILL BE LOGGED OUT ON EVERY DEVICE.',
     done: 'DONE!',
+    downloadBackup: 'DOWNLOAD BACKUP',
+    backupHint: 'ZIP WITH THE DATABASE AND ALL PHOTOS. KEEP IT SOMEWHERE SAFE.',
     // Ranking
     navRanking: 'RANKING',
     ranking: 'RANKING',
@@ -373,6 +375,8 @@ window.SC25K_I18N = {
     resetPlayer: 'NOVA SENHA PARA {name}',
     resetPlayerMsg: 'ELE SERA DESCONECTADO EM TODOS OS APARELHOS.',
     done: 'FEITO!',
+    downloadBackup: 'BAIXAR BACKUP',
+    backupHint: 'ZIP COM O BANCO DE DADOS E TODAS AS FOTOS. GUARDE EM LUGAR SEGURO.',
     navRanking: 'RANKING',
     ranking: 'RANKING',
     rankMeta: '{cleared}/27 CONCLUIDOS · {runs} CORRIDAS',

@@ -360,12 +360,19 @@ func TestOfflineRunsSyncedOutOfOrder(t *testing.T) {
 	if r, _ := s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCompleted, FinishedAt: later}); r.IsRepeat {
 		t.Error("first synced run marked as repeat")
 	}
-	// ...then the older one: it was the real first clear, so it is no repeat.
+	// ...then the older one: it was the real first clear, so it is no repeat,
+	// and the newer run becomes the repeat (half XP).
 	if r, _ := s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCompleted, FinishedAt: earlier}); r.IsRepeat {
 		t.Error("older run synced late was marked as repeat")
 	}
 	runs, _ := s.ListRuns(ctx, 1, 10)
 	if len(runs) != 2 || runs[0].CreatedAt != later {
-		t.Errorf("history not in finish order: %+v", runs)
+		t.Fatalf("history not in finish order: %+v", runs)
+	}
+	if !runs[0].IsRepeat || runs[0].XPEarned != 57 || runs[1].IsRepeat || runs[1].XPEarned != 115 {
+		t.Errorf("after the late sync: newer = %+v, older = %+v", runs[0], runs[1])
+	}
+	if p, _ := s.GetProfile(ctx, 1); p.XP != 115+57 {
+		t.Errorf("xp = %d, want %d (as if synced in order)", p.XP, 115+57)
 	}
 }

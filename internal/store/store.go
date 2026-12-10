@@ -199,3 +199,13 @@ func (s *Store) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	}
 	return tx.Commit()
 }
+
+// Backup writes a consistent copy of the whole database to path, which must
+// not exist yet. It uses VACUUM INTO, so it is safe while the app is running
+// and the copy is compact (no WAL file next to it).
+func (s *Store) Backup(ctx context.Context, path string) error {
+	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
+		return fmt.Errorf("backup database: %w", err)
+	}
+	return nil
+}

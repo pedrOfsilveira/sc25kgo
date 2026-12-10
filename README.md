@@ -41,6 +41,7 @@ services, no build step for the front-end.
 - Several players per instance, each with a password and private history, plus
   a ranking. The first player is the admin and adds the others.
 - Optional outer password (HTTP Basic Auth) to hide the whole app.
+- One-click backup for admins: a zip with the database and all photos.
 
 ## Quick start
 
@@ -108,6 +109,7 @@ internal/server/
   server.go                 routes, static files, middleware (auth, CSP, logs)
   handlers.go               JSON handlers
   auth.go                   login, sessions, rate limit, player admin
+  backup.go                 zip backup download (admin)
   photos.go                 photo upload/download, resize + re-encode
 web/
   embed.go                  go:embed of web/static

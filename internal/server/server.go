@@ -76,6 +76,7 @@ func New(st *store.Store, opts Options) http.Handler {
 	mux.HandleFunc("POST /api/users", admin(s.handleCreateUser))
 	mux.HandleFunc("DELETE /api/users/{id}", admin(s.handleDeleteUser))
 	mux.HandleFunc("PUT /api/users/{id}/password", admin(s.handleResetPassword))
+	mux.HandleFunc("GET /api/admin/backup", admin(s.handleBackup))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusNotFound, "endpoint not found")
 	})

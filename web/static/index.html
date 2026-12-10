@@ -125,6 +125,10 @@
       <div id="players-panel" class="retro-panel panel-body" hidden>
         <span class="alien-font caption" data-i18n="players">PLAYERS</span>
         <div id="players-list" class="players-list"></div>
+        <div class="backup-row">
+          <a class="border-btn alien-font text-info" href="/api/admin/backup" download data-i18n="downloadBackup">DOWNLOAD BACKUP</a>
+          <span class="alien-font caption" data-i18n="backupHint"></span>
+        </div>
         <form id="new-player-form" class="stack-form new-player">
           <span class="alien-font caption" data-i18n="addPlayer">ADD PLAYER</span>
           <input id="np-name" class="retro-input snes-font" maxlength="24" autocomplete="off" data-i18n-placeholder="name" required>

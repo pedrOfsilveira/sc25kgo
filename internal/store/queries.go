@@ -358,12 +358,65 @@ func (s *Store) RecordRun(ctx context.Context, userID int, in RunInput) (RunReco
 		if n, _ := res.RowsAffected(); n != 1 {
 			return ErrNotFound
 		}
+		if rec.Status == StatusCompleted {
+			return demoteLaterRuns(ctx, tx, userID, stage.StageSummary, rec.CreatedAt)
+		}
 		return nil
 	})
 	if err != nil {
 		return RunRecord{}, err
 	}
 	return rec, nil
+}
+
+// demoteLaterRuns handles a completed run that arrives after newer runs of
+// the same session (offline runs synced out of order). Those newer runs were
+// saved as first clears, but they happened after this one, so they are
+// repeats: mark them so and take back the XP they were overpaid.
+func demoteLaterRuns(ctx context.Context, tx *sql.Tx, userID int, stage StageSummary, finishedAt string) error {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id, status, progress, xp_earned FROM runs
+		WHERE user_id = ? AND stage_id = ? AND is_repeat = 0 AND created_at > ?`,
+		userID, stage.ID, finishedAt)
+	if err != nil {
+		return fmt.Errorf("find later runs: %w", err)
+	}
+	type later struct {
+		id       int
+		status   string
+		progress float64
+		xp       int
+	}
+	var runs []later
+	for rows.Next() {
+		var r later
+		if err := rows.Scan(&r.id, &r.status, &r.progress, &r.xp); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan later run: %w", err)
+		}
+		runs = append(runs, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	delta := 0
+	for _, r := range runs {
+		xp := Reward(stage.Week, stage.Day, r.status, r.progress, true)
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE runs SET is_repeat = 1, xp_earned = ? WHERE id = ?", xp, r.id); err != nil {
+			return fmt.Errorf("demote run %d: %w", r.id, err)
+		}
+		delta += xp - r.xp
+	}
+	if delta != 0 {
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE users SET xp = MAX(0, xp + ?) WHERE id = ?", delta, userID); err != nil {
+			return fmt.Errorf("adjust xp: %w", err)
+		}
+	}
+	return nil
 }
 
 const runSelect = `

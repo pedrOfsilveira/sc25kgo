@@ -50,6 +50,7 @@ is stored.
 | POST | `/api/users` | `{name, password, isAdmin}` | Admin |
 | DELETE | `/api/users/{id}` | | Admin; erases runs and photos |
 | PUT | `/api/users/{id}/password` | `{password}` | Admin; logs that player out |
+| GET | `/api/admin/backup` | | Admin; zip with `sc25k.db` (consistent copy via `VACUUM INTO`) and `photos/` |
 
 Profiles also carry `id` and `isAdmin`. Passwords are 6-128 characters.
 
@@ -160,7 +161,7 @@ The server decides the reward (see `internal/store/rewards.go`):
 | Repeat completion    | half of the above |
 | Canceled             | `floor(XP that completing would pay × progress ÷ 2)` |
 
-A run is a repeat if the session already had a `completed` run finished before it. Known limit: when offline runs of the same session reach the server newest-first, both count as first clears and earn full XP.
+A run is a repeat if the session already had a `completed` run finished before it. When an older run is synced after newer ones of the same session (offline queue), the newer ones are re-marked as repeats and their extra XP is taken back, so the totals match an in-order sync.
 
 A session counts as cleared once it has at least one `completed` run. The run
 insert and the XP update happen in one transaction.
