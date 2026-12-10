@@ -104,6 +104,8 @@ Needs HTTPS (or localhost) for the service worker.
 - [ ] Still offline: pick any unlocked day, the overview opens and the run starts.
 - [ ] Finish it (console shortcut above): "OFFLINE — RUN SAVED ON THIS DEVICE"; ADD PHOTO is hidden.
 - [ ] MEMORY shows the run as WAITING SYNC.
+- [ ] Sync it the next day: MEMORY shows the day it was run, not the day it synced.
+- [ ] Lost answer: with a weak signal the run may save on the server while the phone queues it; after sync it appears once and XP is counted once.
 - [ ] Turn airplane mode off: "1 OFFLINE RUN SYNCED!" and XP updates.
 
 ### Deployment

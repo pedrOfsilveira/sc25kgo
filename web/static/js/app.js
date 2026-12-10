@@ -846,6 +846,7 @@
     }
     const result = await submitRun({
       stageId: w.stage.id,
+      ...runIdentity(),
       status: 'canceled',
       completedSeconds: moved,
       elapsedSeconds: moved,
@@ -870,7 +871,13 @@
   async function finishWorkout() {
     if (!workout) return;
     const w = workout;
-    const elapsed = Math.floor(activeSeconds(w));
+    const now = Date.now();
+    // The timer may have run past the end while the app was in the
+    // background; count only up to the plan length, and date the run when it
+    // really ended.
+    const overshoot = Math.max(0, planPosition(w, now) - w.stage.totalSeconds);
+    const elapsed = Math.floor(activeSeconds(w, now) - overshoot);
+    const finishedAt = new Date(now - overshoot * 1000);
     endWorkoutSession();
 
     showView('complete');
@@ -889,6 +896,7 @@
 
     const result = await submitRun({
       stageId: w.stage.id,
+      ...runIdentity(finishedAt),
       status: 'completed',
       completedSeconds: w.stage.totalSeconds,
       elapsedSeconds: elapsed,
@@ -1133,6 +1141,17 @@
    * and retried later (on load and when the browser comes back online).
    * Returns the API result or null.
    */
+  /**
+   * A random id and the finish time, fixed when the workout ends. Retries
+   * (offline queue, lost answers) resend the same values, so the server can
+   * tell a retry from a new run and dates stay right however late we sync.
+   */
+  function runIdentity(finishedAt = new Date()) {
+    const id = crypto.randomUUID?.()
+      ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+    return { clientId: id, finishedAt: finishedAt.toISOString() };
+  }
+
   async function submitRun(payload, { quiet = false } = {}) {
     const key = userKey(KEYS.pending); // fixed now: a 401 clears state.user
     try {
@@ -1166,6 +1185,7 @@
     let synced = 0;
     for (const p of pending) {
       const { at, ...payload } = p;
+      payload.finishedAt ??= at; // queued before finishedAt existed
       if (state.user?.id !== owner) { left.push(p); continue; } // player changed
       try {
         const res = await api('POST', '/api/runs', payload);

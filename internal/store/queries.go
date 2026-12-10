@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -51,6 +52,8 @@ type RunInput struct {
 	Status           string `json:"status"`           // "completed" or "canceled"
 	CompletedSeconds int    `json:"completedSeconds"` // plan seconds done (ignored for completed)
 	ElapsedSeconds   int    `json:"elapsedSeconds"`   // wall-clock seconds, pauses excluded
+	ClientID         string `json:"clientId"`         // optional: random id for safe retries
+	FinishedAt       string `json:"finishedAt"`       // optional RFC 3339: when the run ended
 }
 
 // RunRecord is a stored run.
@@ -64,7 +67,8 @@ type RunRecord struct {
 	IsRepeat         bool         `json:"isRepeat"`
 	XPEarned         int          `json:"xpEarned"`
 	CreatedAt        string       `json:"createdAt"`
-	PhotoURL         string       `json:"photoUrl,omitempty"` // set when the run has a photo
+	PhotoURL         string       `json:"photoUrl,omitempty"`  // set when the run has a photo
+	Duplicate        bool         `json:"duplicate,omitempty"` // this clientId was already saved
 }
 
 // photoURL is the API path that serves a run's photo. The query string
@@ -231,8 +235,42 @@ func (s *Store) UpdateProfile(ctx context.Context, userID int, patch ProfilePatc
 	return p, err
 }
 
+// Limits for the optional fields of RunInput.
+const (
+	maxClientIDLen = 64
+	maxBackdate    = 365 * 24 * time.Hour // older finish times are replaced by "now"
+	maxClockSkew   = 5 * time.Minute      // tolerated phone clock running ahead
+)
+
+// runFinishTime turns the client's finishedAt into the stored timestamp. A
+// run synced days later keeps the day it was really done; a missing, garbled
+// or implausible time falls back to the server clock.
+func runFinishTime(finishedAt string, now time.Time) string {
+	if t, err := time.Parse(time.RFC3339, finishedAt); err == nil {
+		if t.Before(now.Add(maxClockSkew)) && t.After(now.Add(-maxBackdate)) {
+			return t.UTC().Format(time.RFC3339)
+		}
+	}
+	return now.UTC().Format(time.RFC3339)
+}
+
+func validClientID(id string) bool {
+	if len(id) > maxClientIDLen {
+		return false
+	}
+	for _, c := range id {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 // RecordRun validates a finished workout, computes its reward and stores it
 // for userID. The run insert and the XP update happen in one transaction.
+//
+// When in.ClientID was already used by this runner, nothing is written: the
+// stored run is returned with Duplicate set, so retries are safe.
 func (s *Store) RecordRun(ctx context.Context, userID int, in RunInput) (RunRecord, error) {
 	if in.Status != StatusCompleted && in.Status != StatusCanceled {
 		return RunRecord{}, invalid(`status must be "completed" or "canceled"`)
@@ -245,6 +283,9 @@ func (s *Store) RecordRun(ctx context.Context, userID int, in RunInput) (RunReco
 	}
 	if in.StageID <= 0 {
 		return RunRecord{}, invalid("stageId is required")
+	}
+	if !validClientID(in.ClientID) {
+		return RunRecord{}, invalid("clientId must be up to %d letters, digits, - or _", maxClientIDLen)
 	}
 
 	stage, err := s.GetStage(ctx, in.StageID)
@@ -265,13 +306,35 @@ func (s *Store) RecordRun(ctx context.Context, userID int, in RunInput) (RunReco
 		CompletedSeconds: completed,
 		ElapsedSeconds:   in.ElapsedSeconds,
 		Progress:         progress,
+		CreatedAt:        runFinishTime(in.FinishedAt, time.Now()),
+	}
+	var clientID any // NULL when the client sent none
+	if in.ClientID != "" {
+		clientID = in.ClientID
 	}
 
 	err = s.inTx(ctx, func(tx *sql.Tx) error {
+		if in.ClientID != "" {
+			var existing int
+			err := tx.QueryRowContext(ctx,
+				"SELECT id FROM runs WHERE user_id = ? AND client_id = ?", userID, in.ClientID).Scan(&existing)
+			if err == nil {
+				rec, err = getRun(ctx, tx, userID, existing)
+				rec.Duplicate = true
+				return err
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("check client id: %w", err)
+			}
+		}
+
+		// A repeat only if the session was cleared before this run finished
+		// (matters when offline runs are synced out of order).
 		if err := tx.QueryRowContext(ctx, `
 			SELECT EXISTS (SELECT 1 FROM runs
-			               WHERE user_id = ? AND stage_id = ? AND status = 'completed')`,
-			userID, stage.ID,
+			               WHERE user_id = ? AND stage_id = ? AND status = 'completed'
+			                 AND created_at <= ?)`,
+			userID, stage.ID, rec.CreatedAt,
 		).Scan(&rec.IsRepeat); err != nil {
 			return fmt.Errorf("check repeat: %w", err)
 		}
@@ -279,12 +342,12 @@ func (s *Store) RecordRun(ctx context.Context, userID int, in RunInput) (RunReco
 
 		if err := tx.QueryRowContext(ctx, `
 			INSERT INTO runs (user_id, stage_id, status, completed_seconds, elapsed_seconds,
-			                  progress, is_repeat, xp_earned)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-			RETURNING id, created_at`,
+			                  progress, is_repeat, xp_earned, created_at, client_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			RETURNING id`,
 			userID, stage.ID, rec.Status, rec.CompletedSeconds, rec.ElapsedSeconds,
-			rec.Progress, rec.IsRepeat, rec.XPEarned,
-		).Scan(&rec.ID, &rec.CreatedAt); err != nil {
+			rec.Progress, rec.IsRepeat, rec.XPEarned, rec.CreatedAt, clientID,
+		).Scan(&rec.ID); err != nil {
 			return fmt.Errorf("insert run: %w", err)
 		}
 
@@ -303,15 +366,43 @@ func (s *Store) RecordRun(ctx context.Context, userID int, in RunInput) (RunReco
 	return rec, nil
 }
 
+const runSelect = `
+	SELECT r.id, r.status, r.completed_seconds, r.elapsed_seconds, r.progress,
+	       r.is_repeat, r.xp_earned, r.created_at, r.photo,
+	       s.id, s.week, s.day, s.name, s.summary,
+	       (SELECT COALESCE(SUM(duration), 0) FROM stage_cycles WHERE stage_id = s.id),
+	       (SELECT COALESCE(SUM(duration), 0) FROM stage_cycles WHERE stage_id = s.id AND type = 'run')
+	FROM runs r JOIN stages s ON s.id = r.stage_id`
+
+func scanRun(row scanner) (RunRecord, error) {
+	var r RunRecord
+	var photo string
+	if err := row.Scan(&r.ID, &r.Status, &r.CompletedSeconds, &r.ElapsedSeconds, &r.Progress,
+		&r.IsRepeat, &r.XPEarned, &r.CreatedAt, &photo,
+		&r.Stage.ID, &r.Stage.Week, &r.Stage.Day, &r.Stage.Name, &r.Stage.Summary,
+		&r.Stage.TotalSeconds, &r.Stage.RunSeconds,
+	); err != nil {
+		return RunRecord{}, err
+	}
+	r.Stage.XP = StageXP(r.Stage.Week, r.Stage.Day)
+	r.PhotoURL = photoURL(r.ID, photo)
+	return r, nil
+}
+
+func getRun(ctx context.Context, q querier, userID, runID int) (RunRecord, error) {
+	r, err := scanRun(q.QueryRowContext(ctx, runSelect+" WHERE r.user_id = ? AND r.id = ?", userID, runID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return RunRecord{}, ErrNotFound
+	}
+	if err != nil {
+		return RunRecord{}, fmt.Errorf("get run %d: %w", runID, err)
+	}
+	return r, nil
+}
+
 // ListRuns returns a runner's most recent runs, newest first.
 func (s *Store) ListRuns(ctx context.Context, userID, limit int) ([]RunRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT r.id, r.status, r.completed_seconds, r.elapsed_seconds, r.progress,
-		       r.is_repeat, r.xp_earned, r.created_at, r.photo,
-		       s.id, s.week, s.day, s.name, s.summary,
-		       (SELECT COALESCE(SUM(duration), 0) FROM stage_cycles WHERE stage_id = s.id),
-		       (SELECT COALESCE(SUM(duration), 0) FROM stage_cycles WHERE stage_id = s.id AND type = 'run')
-		FROM runs r JOIN stages s ON s.id = r.stage_id
+	rows, err := s.db.QueryContext(ctx, runSelect+`
 		WHERE r.user_id = ?
 		ORDER BY r.created_at DESC, r.id DESC
 		LIMIT ?`, userID, limit)
@@ -322,17 +413,10 @@ func (s *Store) ListRuns(ctx context.Context, userID, limit int) ([]RunRecord, e
 
 	runs := []RunRecord{}
 	for rows.Next() {
-		var r RunRecord
-		var photo string
-		if err := rows.Scan(&r.ID, &r.Status, &r.CompletedSeconds, &r.ElapsedSeconds, &r.Progress,
-			&r.IsRepeat, &r.XPEarned, &r.CreatedAt, &photo,
-			&r.Stage.ID, &r.Stage.Week, &r.Stage.Day, &r.Stage.Name, &r.Stage.Summary,
-			&r.Stage.TotalSeconds, &r.Stage.RunSeconds,
-		); err != nil {
+		r, err := scanRun(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan run: %w", err)
 		}
-		r.Stage.XP = StageXP(r.Stage.Week, r.Stage.Day)
-		r.PhotoURL = photoURL(r.ID, photo)
 		runs = append(runs, r)
 	}
 	return runs, rows.Err()

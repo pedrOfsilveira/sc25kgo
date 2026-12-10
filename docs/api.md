@@ -149,6 +149,8 @@ Record a finished or abandoned workout.
 | `status`           | `"completed"` or `"canceled"`. |
 | `completedSeconds` | Seconds of the plan actually done. Ignored for `completed` (the full session counts); clamped to the session length for `canceled`. |
 | `elapsedSeconds`   | Wall-clock time spent moving, pauses excluded. 0 – 21600. |
+| `clientId`         | Optional. Random id (up to 64 of `A-Z a-z 0-9 - _`) chosen when the run ends. Sending the same id again returns the stored run with `"duplicate": true` and changes nothing, so retries are safe. |
+| `finishedAt`       | Optional RFC 3339 time the run ended, so runs synced later keep their real date. Ignored (server time used) if it is in the future or over a year old. |
 
 The server decides the reward (see `internal/store/rewards.go`):
 
@@ -157,6 +159,8 @@ The server decides the reward (see `internal/store/rewards.go`):
 | First completion     | `100 + 10·week + 5·day` |
 | Repeat completion    | half of the above |
 | Canceled             | `floor(XP that completing would pay × progress ÷ 2)` |
+
+A run is a repeat if the session already had a `completed` run finished before it. Known limit: when offline runs of the same session reach the server newest-first, both count as first clears and earn full XP.
 
 A session counts as cleared once it has at least one `completed` run. The run
 insert and the XP update happen in one transaction.

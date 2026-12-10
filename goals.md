@@ -69,7 +69,9 @@ The first release does one thing well: guide a runner through the complete
 - [x] XP update + run insert in one transaction.
 - [x] Next recommended session and run history ("MEMORY").
 - [x] Weeks unlock when the previous week is complete; repeats allowed.
-- [x] Runs that fail to save (offline) are queued in the browser and retried.
+- [x] Runs that fail to save (offline) are queued in the browser and retried;
+      each carries an id and its finish time, so retries never double-count
+      and late syncs keep the real date.
 
 ## API
 

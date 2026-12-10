@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // newTestStore opens a fresh database in a temporary directory.
@@ -281,5 +282,90 @@ func TestUpdateProfile(t *testing.T) {
 	var ve *ValidationError
 	if _, err := s.UpdateProfile(ctx, 1, ProfilePatch{Name: &empty}); !errors.As(err, &ve) {
 		t.Errorf("empty name err = %v, want ValidationError", err)
+	}
+}
+
+func TestRecordRunIsIdempotent(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	in := RunInput{StageID: 1, Status: StatusCompleted, ElapsedSeconds: 1800, ClientID: "run-abc_123"}
+
+	first, err := s.RecordRun(ctx, 1, in)
+	if err != nil || first.Duplicate {
+		t.Fatalf("first save = %+v %v", first, err)
+	}
+	again, err := s.RecordRun(ctx, 1, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.Duplicate || again.ID != first.ID || again.XPEarned != first.XPEarned {
+		t.Errorf("retry = %+v, want the first run marked duplicate", again)
+	}
+	if p, _ := s.GetProfile(ctx, 1); p.XP != 115 {
+		t.Errorf("xp = %d after a retry, want 115 (counted once)", p.XP)
+	}
+	if runs, _ := s.ListRuns(ctx, 1, 10); len(runs) != 1 {
+		t.Errorf("%d runs stored, want 1", len(runs))
+	}
+
+	// The same id from another runner is a different run.
+	other, err := s.CreateUser(ctx, "ana", "secret2", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.RecordRun(ctx, other.ID, in); err != nil || r.Duplicate {
+		t.Errorf("other runner's save = %+v %v", r, err)
+	}
+
+	var ve *ValidationError
+	if _, err := s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCompleted, ClientID: "no spaces!"}); !errors.As(err, &ve) {
+		t.Errorf("bad clientId err = %v, want ValidationError", err)
+	}
+}
+
+func TestRecordRunFinishTime(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	twoDaysAgo := now.Add(-48 * time.Hour).Format(time.RFC3339)
+
+	r, err := s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCompleted, FinishedAt: twoDaysAgo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.CreatedAt != twoDaysAgo {
+		t.Errorf("createdAt = %s, want the reported %s", r.CreatedAt, twoDaysAgo)
+	}
+
+	for _, bad := range []string{"", "yesterday", now.Add(time.Hour).Format(time.RFC3339), "2001-01-01T00:00:00Z"} {
+		r, err := s.RecordRun(ctx, 1, RunInput{StageID: 2, Status: StatusCanceled, CompletedSeconds: 60, FinishedAt: bad})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := time.Parse(time.RFC3339, r.CreatedAt)
+		if d := got.Sub(now); d < -time.Minute || d > time.Minute {
+			t.Errorf("finishedAt %q stored as %s, want about now", bad, r.CreatedAt)
+		}
+	}
+}
+
+func TestOfflineRunsSyncedOutOfOrder(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	later := now.Add(-1 * time.Hour).Format(time.RFC3339)
+	earlier := now.Add(-26 * time.Hour).Format(time.RFC3339)
+
+	// The newer run reaches the server first...
+	if r, _ := s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCompleted, FinishedAt: later}); r.IsRepeat {
+		t.Error("first synced run marked as repeat")
+	}
+	// ...then the older one: it was the real first clear, so it is no repeat.
+	if r, _ := s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCompleted, FinishedAt: earlier}); r.IsRepeat {
+		t.Error("older run synced late was marked as repeat")
+	}
+	runs, _ := s.ListRuns(ctx, 1, 10)
+	if len(runs) != 2 || runs[0].CreatedAt != later {
+		t.Errorf("history not in finish order: %+v", runs)
 	}
 }
