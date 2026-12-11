@@ -11,7 +11,8 @@ from the platform docs; **not yet exercised on a real server**):
 > prints a line like `setup_code=K7QM-2XDP` to its log on every start. The
 > NEW GAME screen asks for it, so only someone who can read the log (you) can
 > create the admin. Find it with `fly logs` or `journalctl -u sc25k`. It
-> changes on every restart and stops being printed once setup is done.
+> is stored in the database, so it stays the same across restarts, and it is
+> deleted once setup is done. Set `SC25K_SETUP_CODE` to choose it yourself.
 > `SC25K_PASSWORD` remains available as an extra outer gate if you want the
 > whole app hidden.
 >

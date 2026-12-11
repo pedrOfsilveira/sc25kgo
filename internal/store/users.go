@@ -141,6 +141,9 @@ func (s *Store) Setup(ctx context.Context, name, password string) (Profile, erro
 			"UPDATE users SET name = ?, password_hash = ?, is_admin = 1 WHERE id = ?", name, hash, id); err != nil {
 			return fmt.Errorf("setup user: %w", err)
 		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM settings WHERE key = 'setup_code'"); err != nil {
+			return fmt.Errorf("clear setup code: %w", err)
+		}
 		p, err = getProfile(ctx, tx, id)
 		return err
 	})

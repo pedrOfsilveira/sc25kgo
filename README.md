@@ -44,6 +44,8 @@ services, no build step for the front-end.
   a fresh instance.
 - Optional outer password (HTTP Basic Auth) to hide the whole app.
 - One-click backup for admins: a zip with the database and all photos.
+- Runner's shop, as in the original: list a reward for another player
+  ("PIZZA NIGHT", 800 XP); they buy it with XP and get a ticket to claim it.
 
 ## Quick start
 
@@ -81,6 +83,7 @@ Flags override environment variables.
 |           | `SC25K_PASSWORD`     | *(empty)*        | Enables HTTP Basic Auth for everything except `/healthz`. Any username works. |
 |           | `SC25K_CLIENT_IP_HEADER` | *(empty)*    | Proxy header holding the client IP, for login rate limiting. Only set behind a proxy. |
 |           | `SC25K_PHOTOS_DIR`   | `<db dir>/photos`| Where run photos are stored. |
+|           | `SC25K_SETUP_CODE`   | *(random)*       | First-run code for creating the admin. By default a random one is stored in the database and printed to the log. |
 |           | `SC25K_LOG_FORMAT`   | `text`           | `json` for structured logs. |
 |           | `SC25K_DEV_STATIC`   | *(empty)*        | Serve the UI from this directory instead of the embedded copy (e.g. `web/static`), so front-end edits need only a browser refresh. |
 | `-version`|                      |                  | Print the version and exit. |
@@ -105,6 +108,7 @@ internal/store/
   plan.go                   the 27 C25K sessions + validation
   rewards.go                XP rules
   users.go                  accounts, passwords, sessions, ranking
+  shop.go                   shop offers, wallet, settings
   badges.go                 trophy rules (derived from run history)
   queries.go                stages, runs, progress, profile
 internal/server/
@@ -112,6 +116,7 @@ internal/server/
   handlers.go               JSON handlers
   auth.go                   login, sessions, rate limit, player admin
   backup.go                 zip backup download (admin)
+  shop.go                   shop endpoints
   photos.go                 photo upload/download, resize + re-encode
 web/
   embed.go                  go:embed of web/static

@@ -72,6 +72,10 @@ func New(st *store.Store, opts Options) http.Handler {
 	mux.HandleFunc("DELETE /api/runs/{id}/photo", user(s.handleDeletePhoto))
 	mux.HandleFunc("GET /api/badges", user(s.handleBadges))
 	mux.HandleFunc("GET /api/ranking", user(s.handleRanking))
+	mux.HandleFunc("GET /api/shop", user(s.handleGetShop))
+	mux.HandleFunc("POST /api/shop/offers", user(s.handleCreateOffer))
+	mux.HandleFunc("POST /api/shop/offers/{id}/buy", user(s.handleBuyOffer))
+	mux.HandleFunc("DELETE /api/shop/offers/{id}", user(s.handleDeleteOffer))
 	mux.HandleFunc("GET /api/profile", user(s.handleGetProfile))
 	mux.HandleFunc("PATCH /api/profile", user(s.handleUpdateProfile))
 

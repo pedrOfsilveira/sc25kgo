@@ -72,6 +72,31 @@
       <div id="history-list" class="history-list"></div>
     </section>
 
+    <!-- SHOP --------------------------------------------------------------- -->
+    <section id="view-shop" class="view" hidden>
+      <h1 class="page-title star-font" data-i18n="shopTitle">RUNNER'S SHOP</h1>
+      <div class="retro-panel panel-body wallet">
+        <span class="alien-font caption" data-i18n="wallet">WALLET</span>
+        <span id="wallet-balance" class="star-font text-accent wallet-balance">0 XP</span>
+        <span id="wallet-detail" class="alien-font caption"></span>
+      </div>
+      <div class="shop-tabs" role="tablist">
+        <button class="border-btn alien-font shop-tab active" type="button" role="tab" data-tab="buy" data-i18n="shopForMe">FOR ME</button>
+        <button class="border-btn alien-font shop-tab" type="button" role="tab" data-tab="sell" data-i18n="shopCreate">CREATE</button>
+      </div>
+      <div id="shop-buy" class="offer-list"></div>
+      <div id="shop-sell" class="shop-sell" hidden>
+        <form id="offer-form" class="retro-panel panel-body stack-form">
+          <span class="alien-font caption" data-i18n="createOffer">CREATE OFFER</span>
+          <input id="offer-title" class="retro-input snes-font" maxlength="60" autocomplete="off" data-i18n-placeholder="itemName" required>
+          <select id="offer-recipient" class="retro-input snes-font" required></select>
+          <input id="offer-price" class="retro-input snes-font" type="number" inputmode="numeric" min="1" max="99999" step="1" data-i18n-placeholder="priceXp" required>
+          <button class="border-btn alien-font text-accent" type="submit" data-i18n="listItem">LIST ITEM</button>
+        </form>
+        <div id="my-offers" class="offer-list"></div>
+      </div>
+    </section>
+
     <!-- RANKING ----------------------------------------------------------- -->
     <section id="view-ranking" class="view" hidden>
       <h1 class="page-title star-font" data-i18n="ranking">RANKING</h1>
@@ -94,7 +119,7 @@
         <div class="stat"><span class="alien-font caption" data-i18n="totalXp">TOTAL XP</span><span id="stat-xp" class="star-font text-accent">0</span></div>
         <div class="stat"><span class="alien-font caption" data-i18n="cleared">CLEARED</span><span id="stat-cleared" class="star-font">0/27</span></div>
         <div class="stat"><span class="alien-font caption" data-i18n="runs">RUNS</span><span id="stat-runs" class="star-font">0</span></div>
-        <div class="stat"><span class="alien-font caption" data-i18n="timeMoving">TIME MOVING</span><span id="stat-time" class="star-font">0M</span></div>
+        <div class="stat"><span class="alien-font caption" data-i18n="timeMoving">TIME MOVING</span><span id="stat-time" class="star-font">0M</span><span class="alien-font caption stat-note" data-i18n="timeMovingHint">INCLUDES UNFINISHED RUNS</span></div>
       </div>
 
       <div class="retro-panel panel-body">
@@ -214,6 +239,11 @@
       </button>
       <button class="controller-port" type="button" data-view="history">
         <span class="label" data-i18n="navMemory">MEMORY</span>
+        <span class="port-hole"><span class="pin-holes"></span></span>
+        <span class="plug-connector"><span class="cable-tail"></span></span>
+      </button>
+      <button class="controller-port" type="button" data-view="shop">
+        <span class="label" data-i18n="navShop">SHOP</span>
         <span class="port-hole"><span class="pin-holes"></span></span>
         <span class="plug-connector"><span class="cable-tail"></span></span>
       </button>
@@ -341,6 +371,25 @@
     <img id="photo-full" class="photo-full" alt="">
     <div class="dialog-card-actions">
       <button id="photo-remove" class="border-btn alien-font text-negative" type="button" data-i18n="remove">REMOVE</button>
+      <button class="border-btn alien-font text-info" type="button" data-close data-i18n="close">CLOSE</button>
+    </div>
+  </dialog>
+
+  <dialog id="dlg-ticket" class="retro-dialog">
+    <div class="dialog-card-header">
+      <div class="star-font text-accent dialog-title" data-i18n="ticketAcquired">TICKET ACQUIRED!</div>
+    </div>
+    <div class="dialog-card-body">
+      <div class="ticket">
+        <div id="ticket-title" class="star-font ticket-title"></div>
+        <div id="ticket-from" class="alien-font caption"></div>
+        <div id="ticket-price" class="star-font text-accent"></div>
+        <div id="ticket-date" class="alien-font caption"></div>
+        <div class="ticket-stamp alien-font" data-i18n="paid">PAID</div>
+      </div>
+      <p id="ticket-hint" class="alien-font caption ticket-hint"></p>
+    </div>
+    <div class="dialog-card-actions">
       <button class="border-btn alien-font text-info" type="button" data-close data-i18n="close">CLOSE</button>
     </div>
   </dialog>

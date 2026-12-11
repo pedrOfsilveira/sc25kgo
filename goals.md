@@ -122,4 +122,5 @@ Reconsider only once the 27-session journey is reliable and in use:
 - [x] Admin backup download (database + photos in one zip).
 - [x] First-run setup code from the server log (no race to claim a new instance).
 - [x] Rest-day tip when starting a run less than 20 h after the last one.
-- [ ] Shop.
+- [x] Shop: players list rewards for each other and buy them with XP
+      (wallet = lifetime XP − spent; the ranking keeps lifetime XP).

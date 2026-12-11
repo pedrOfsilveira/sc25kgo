@@ -378,3 +378,45 @@ func TestSetupCode(t *testing.T) {
 		}
 	}
 }
+
+func TestShopAPI(t *testing.T) {
+	srv := newTestServer(t, "")
+	call(t, srv, "POST", "/api/runs", `{"stageId":1,"status":"completed"}`, nil) // admin: 115 XP
+	var ana store.Profile
+	call(t, srv, "POST", "/api/users", `{"name":"ana","password":"secret2"}`, &ana)
+	anaClient := newClient()
+	callAs(t, anaClient, srv, "POST", "/api/auth/login", `{"name":"ana","password":"secret2"}`, nil)
+
+	var offer store.Offer
+	if code := callAs(t, anaClient, srv, "POST", "/api/shop/offers", `{"recipientId":1,"title":"Movie night","price":100}`, &offer); code != 201 {
+		t.Fatalf("create offer = %d", code)
+	}
+	path := "/api/shop/offers/" + strconv.Itoa(offer.ID)
+
+	if code := callAs(t, anaClient, srv, "POST", path+"/buy", "", nil); code != 404 {
+		t.Errorf("creator buying own offer = %d, want 404", code)
+	}
+	var bought struct {
+		Offer  store.Offer  `json:"offer"`
+		Wallet store.Wallet `json:"wallet"`
+	}
+	if code := call(t, srv, "POST", path+"/buy", "", &bought); code != 200 || bought.Wallet.Balance != 15 {
+		t.Fatalf("buy = %d %+v", code, bought)
+	}
+	var e map[string]string
+	if code := call(t, srv, "POST", path+"/buy", "", &e); code != 400 {
+		t.Errorf("buy twice = %d, want 400", code)
+	}
+
+	var shop store.Shop
+	call(t, srv, "GET", "/api/shop", "", &shop)
+	if shop.Wallet.Spent != 100 || len(shop.ForMe) != 1 || shop.ForMe[0].PurchasedAt == nil {
+		t.Errorf("admin shop = %+v", shop)
+	}
+	if code := callAs(t, anaClient, srv, "DELETE", path, "", nil); code != 400 {
+		t.Errorf("deleting a bought offer = %d, want 400", code)
+	}
+	if code := callAs(t, newClient(), srv, "GET", "/api/shop", "", nil); code != 401 {
+		t.Errorf("anonymous shop = %d, want 401", code)
+	}
+}

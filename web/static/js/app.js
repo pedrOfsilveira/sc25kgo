@@ -254,7 +254,7 @@
   // ===================================================================== 4.
   function showView(name) {
     state.view = name;
-    for (const v of ['auth', 'home', 'history', 'ranking', 'profile', 'workout', 'complete']) {
+    for (const v of ['auth', 'home', 'history', 'shop', 'ranking', 'profile', 'workout', 'complete']) {
       $(`#view-${v}`).hidden = v !== name;
     }
     $('#console').hidden = ['auth', 'workout', 'complete'].includes(name);
@@ -266,6 +266,7 @@
     if (name === 'home') renderHome();
     if (name === 'history') renderHistory();
     if (name === 'ranking') renderRanking();
+    if (name === 'shop') renderShop();
     if (name === 'profile') renderProfile();
   }
 
@@ -553,6 +554,133 @@
   }
 
   const errorText = (err) => (err instanceof ApiError ? err.message.toUpperCase() : t('cannotReach'));
+
+  // --- Shop ---------------------------------------------------------------
+  let shopTab = 'buy';
+
+  function setShopTab(tab) {
+    shopTab = tab;
+    $$('.shop-tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    $('#shop-buy').hidden = tab !== 'buy';
+    $('#shop-sell').hidden = tab !== 'sell';
+  }
+
+  async function renderShop() {
+    setShopTab(shopTab);
+    let shop;
+    try {
+      shop = await api('GET', '/api/shop');
+    } catch {
+      $('#shop-buy').replaceChildren(el('div', { class: 'empty-state alien-font', text: t('cannotReach') }));
+      return;
+    }
+    const w = shop.wallet;
+    $('#wallet-balance').textContent = `${w.balance} XP`;
+    $('#wallet-detail').textContent = t('walletDetail', { earned: w.earned, spent: w.spent });
+
+    // For me
+    $('#shop-buy').replaceChildren(...(shop.forMe.length
+      ? shop.forMe.map((o) => offerCard(o, 'buy', w.balance))
+      : [el('div', { class: 'empty-state alien-font', text: t(shop.players.length ? 'shopEmptyForMe' : 'shopNoPlayers') })]));
+
+    // Create
+    const select = $('#offer-recipient');
+    const keep = select.value;
+    select.replaceChildren(
+      el('option', { value: '', text: t('forPlayer'), disabled: true, selected: true }),
+      ...shop.players.map((p) => el('option', { value: p.id, text: stripAccents(p.name) })),
+    );
+    if (shop.players.some((p) => String(p.id) === keep)) select.value = keep;
+    $('#offer-form').hidden = shop.players.length === 0;
+    $('#my-offers').replaceChildren(...(shop.mine.length
+      ? shop.mine.map((o) => offerCard(o, 'mine'))
+      : [el('div', { class: 'empty-state alien-font', text: t(shop.players.length ? 'shopEmptyMine' : 'shopNoPlayers') })]));
+  }
+
+  function offerCard(o, mode, balance = 0) {
+    const bought = Boolean(o.purchasedAt);
+    const who = mode === 'buy' ? t('offerFrom', { name: o.creator.name }) : t('offerFor', { name: o.recipient.name });
+    const actions = [];
+    if (mode === 'buy') {
+      if (bought) {
+        actions.push(el('span', { class: 'alien-font offer-status text-positive', text: t('paid') }));
+        actions.push(el('button', { type: 'button', class: 'border-btn alien-font text-info', onclick: () => showTicket(o) }, [t('viewTicket')]));
+      } else {
+        actions.push(el('button', {
+          type: 'button',
+          class: 'border-btn alien-font text-accent',
+          disabled: balance < o.price,
+          title: balance < o.price ? t('notEnoughXp') : null,
+          onclick: () => buyOffer(o),
+        }, [t('buyNow')]));
+      }
+    } else {
+      actions.push(el('span', {
+        class: `alien-font offer-status ${bought ? 'text-positive' : 'text-warning'}`,
+        text: bought ? t('paid') : t('waiting'),
+      }));
+      if (!bought) {
+        actions.push(el('button', { type: 'button', class: 'border-btn alien-font text-negative', onclick: () => deleteOffer(o) }, [t('delete')]));
+      }
+    }
+    return el('div', { class: `retro-panel offer-card${bought ? ' bought' : ''}` }, [
+      el('span', { class: 'alien-font offer-who', text: stripAccents(who) }),
+      el('span', { class: 'star-font offer-price', text: `${o.price} XP` }),
+      el('span', { class: 'star-font offer-title', text: stripAccents(o.title) }),
+      el('div', { class: 'offer-actions' }, actions),
+    ]);
+  }
+
+  async function buyOffer(o) {
+    const ok = await ask(t('confirmBuy', { title: o.title }), t('confirmBuyMsg', { price: o.price }));
+    if (!ok) return;
+    try {
+      const res = await api('POST', `/api/shop/offers/${o.id}/buy`);
+      beep();
+      showTicket(res.offer);
+      renderShop();
+    } catch (err) {
+      toast(errorText(err), 'negative');
+      renderShop();
+    }
+  }
+
+  async function deleteOffer(o) {
+    if (!(await ask(t('deleteOffer', { title: o.title }), t('deleteOfferMsg')))) return;
+    try {
+      await api('DELETE', `/api/shop/offers/${o.id}`);
+      toast(t('done'), 'positive');
+    } catch (err) {
+      toast(errorText(err), 'negative');
+    }
+    renderShop();
+  }
+
+  function showTicket(o) {
+    $('#ticket-title').textContent = stripAccents(o.title);
+    $('#ticket-from').textContent = stripAccents(t('offerFrom', { name: o.creator.name }));
+    $('#ticket-price').textContent = `${o.price} XP`;
+    $('#ticket-date').textContent = o.purchasedAt ? formatDate(new Date(o.purchasedAt)) : '';
+    $('#ticket-hint').textContent = t('ticketHint', { name: o.creator.name });
+    $('#dlg-ticket').showModal();
+  }
+
+  async function submitOffer(e) {
+    e.preventDefault();
+    const recipientId = Number($('#offer-recipient').value);
+    const name = $('#offer-recipient').selectedOptions[0]?.textContent || '';
+    try {
+      await api('POST', '/api/shop/offers', {
+        recipientId, title: $('#offer-title').value, price: Number($('#offer-price').value),
+      });
+      $('#offer-title').value = '';
+      $('#offer-price').value = '';
+      toast(t('offerListed', { name }), 'positive');
+      renderShop();
+    } catch (err) {
+      toast(errorText(err), 'negative');
+    }
+  }
 
   async function renderPlayers() {
     let users;
@@ -1478,6 +1606,8 @@
         renderPlayers();
       } catch (err) { toast(errorText(err), 'negative'); }
     });
+    $$('.shop-tab').forEach((b) => b.addEventListener('click', () => setShopTab(b.dataset.tab)));
+    $('#offer-form').addEventListener('submit', submitOffer);
     $('#lang-btn').addEventListener('click', toggleLanguage);
 
     $('#name-form').addEventListener('submit', async (e) => {

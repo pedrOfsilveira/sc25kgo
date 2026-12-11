@@ -86,6 +86,15 @@ localStorage.setItem('sc25k.workout', JSON.stringify(w)); location.reload();
 - [ ] RANKING lists everyone and highlights you.
 - [ ] DOWNLOAD BACKUP gives a zip; restoring it into an empty data dir brings back players, runs and photos.
 
+### Shop
+
+- [ ] With one player only, SHOP explains that it needs two players.
+- [ ] CREATE: list an item for another player; it shows under your offers as WAITING and can be deleted.
+- [ ] The other player sees it under FOR ME; BUY NOW is disabled without enough XP.
+- [ ] Buying asks for confirmation, shows the ticket, and lowers the wallet (not the ranking XP).
+- [ ] Bought items show PAID and TICKET; the creator sees PAID and can no longer delete it.
+- [ ] Five console ports fit a 360 px wide phone.
+
 ### Trophies and language
 
 - [ ] First clear on an empty database shows "TROPHY UNLOCKED! FIRST STEP" under the XP.

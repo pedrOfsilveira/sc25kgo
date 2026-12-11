@@ -370,18 +370,24 @@ func (s *Server) handleRanking(w http.ResponseWriter, r *http.Request) {
 // log (the owner) can create the first admin, so a freshly deployed instance
 // is not claimed by whoever happens to open the URL first.
 func (s *Server) announceSetup() {
-	if s.opts.SetupCode == "" {
-		s.opts.SetupCode = newSetupCode()
-	}
-	need, err := s.store.NeedsSetup(context.Background())
+	ctx := context.Background()
+	need, err := s.store.NeedsSetup(ctx)
 	if err != nil {
 		s.log.Error("check setup", "err", err)
 		return
 	}
-	if need {
-		s.log.Warn("first run: open the app and enter this setup code to create the admin player",
-			"setup_code", s.opts.SetupCode)
+	if !need {
+		return
 	}
+	if s.opts.SetupCode == "" {
+		// Kept in the database, so a restart before setup doesn't change it.
+		if s.opts.SetupCode, err = s.store.SetupCode(ctx, newSetupCode); err != nil {
+			s.log.Error("setup code", "err", err)
+			s.opts.SetupCode = newSetupCode() // still usable until the next restart
+		}
+	}
+	s.log.Warn("first run: open the app and enter this setup code to create the admin player",
+		"setup_code", s.opts.SetupCode)
 }
 
 // newSetupCode returns a short random code such as "K7QM-2XDP" (no 0/O/1/I).
@@ -401,8 +407,12 @@ func newSetupCode() string {
 	return string(out)
 }
 
-// checkSetupCode compares ignoring case, spaces and dashes.
+// checkSetupCode compares ignoring case, spaces and dashes. With no code (the
+// instance was already set up) nothing matches.
 func (s *Server) checkSetupCode(got string) bool {
+	if s.opts.SetupCode == "" {
+		return false
+	}
 	norm := func(v string) []byte {
 		return []byte(strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(v)))
 	}

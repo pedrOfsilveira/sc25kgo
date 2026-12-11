@@ -206,6 +206,22 @@ retroactively. Names and descriptions are translated by the UI from the id.
 `unlockedAt` is the time of the run that crossed the goal. The rules live in
 `internal/store/badges.go`.
 
+## Shop
+
+Players list rewards for each other and buy them with XP. The wallet
+balance is lifetime XP minus what was spent; ranking and trophies keep
+using lifetime XP.
+
+| Method | Path | Body | Notes |
+| ------ | ---- | ---- | ----- |
+| GET | `/api/shop` | | `{wallet: {earned, spent, balance}, forMe: [...], mine: [...], players: [{id, name}]}` |
+| POST | `/api/shop/offers` | `{recipientId, title, price}` | Title 1–60 chars (upper-cased), price 1–99999 XP, not for yourself |
+| POST | `/api/shop/offers/{id}/buy` | | Only offers made for you; `400` if already bought or not enough XP. Returns `{offer, wallet}` |
+| DELETE | `/api/shop/offers/{id}` | | Only your own offers, only while not bought |
+
+An offer is `{id, title, price, creator: {id, name}, recipient: {id, name}, createdAt, purchasedAt}`
+(`purchasedAt` is `null` while it is for sale).
+
 ## Run photos
 
 Optional photo evidence, one per run. Runs that have one include

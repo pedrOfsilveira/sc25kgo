@@ -7,6 +7,7 @@
 //	-db   / SC25K_DB         SQLite database file     (default "data/sc25k.db")
 //	SC25K_PASSWORD           outer HTTP Basic Auth    (any username, this password)
 //	SC25K_CLIENT_IP_HEADER   trusted proxy header with the client IP (login rate limit)
+//	SC25K_SETUP_CODE         fixed first-run setup code (default: random, kept in the DB)
 //	SC25K_PHOTOS_DIR         run photo directory      (default "<db dir>/photos")
 //	SC25K_DEV_STATIC         serve UI from this dir   (development only)
 //	SC25K_LOG_FORMAT         "text" (default) or "json"
@@ -79,6 +80,7 @@ func run() error {
 		Logger:   logger,
 
 		ClientIPHeader: os.Getenv("SC25K_CLIENT_IP_HEADER"),
+		SetupCode:      os.Getenv("SC25K_SETUP_CODE"),
 	})
 	srv := &http.Server{
 		Addr:              *addr,
