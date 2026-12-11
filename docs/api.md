@@ -41,7 +41,7 @@ is stored.
 | Method | Path | Body | Notes |
 | ------ | ---- | ---- | ----- |
 | GET | `/api/auth/state` | | `{needsSetup, user}`; public |
-| POST | `/api/auth/setup` | `{name, password}` | First run only: claims player 1 as admin |
+| POST | `/api/auth/setup` | `{name, password, setupCode}` | First run only: claims player 1 as admin. `setupCode` is printed in the server log; wrong code → `403` (rate limited like logins) |
 | POST | `/api/auth/login` | `{name, password}` | Returns the profile |
 | POST | `/api/auth/logout` | | `204` |
 | POST | `/api/auth/password` | `{current, new}` | Logs out the other sessions |

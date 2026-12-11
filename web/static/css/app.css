@@ -921,6 +921,7 @@ button.pad-btn:active { filter: brightness(.85); }
 }
 .reward-line { margin-top: 16px; font-size: 10px; color: var(--accent); }
 .reward-line.repeat { color: var(--warning); }
+.rest-tip { color: var(--info); line-height: 15px; }
 
 .quit-text { margin: 12px 0 0; line-height: 16px; }
 

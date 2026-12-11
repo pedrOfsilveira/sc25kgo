@@ -376,3 +376,19 @@ func TestOfflineRunsSyncedOutOfOrder(t *testing.T) {
 		t.Errorf("xp = %d, want %d (as if synced in order)", p.XP, 115+57)
 	}
 }
+
+func TestProgressLastCompletedAt(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	if p, _ := s.GetProgress(ctx, 1); p.LastCompletedAt != nil {
+		t.Errorf("no runs yet, lastCompletedAt = %v", *p.LastCompletedAt)
+	}
+	s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCanceled, CompletedSeconds: 600})
+	if p, _ := s.GetProgress(ctx, 1); p.LastCompletedAt != nil {
+		t.Error("a canceled run must not count as the last completed run")
+	}
+	r, _ := s.RecordRun(ctx, 1, RunInput{StageID: 1, Status: StatusCompleted})
+	if p, _ := s.GetProgress(ctx, 1); p.LastCompletedAt == nil || *p.LastCompletedAt != r.CreatedAt {
+		t.Errorf("lastCompletedAt = %v, want %s", p.LastCompletedAt, r.CreatedAt)
+	}
+}

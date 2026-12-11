@@ -77,7 +77,9 @@ localStorage.setItem('sc25k.workout', JSON.stringify(w)); location.reload();
 
 ### Players
 
-- [ ] Fresh install opens NEW GAME; an upgraded one keeps its XP after setup.
+- [ ] Fresh install opens NEW GAME and asks for the setup code from the server log; a wrong code is refused.
+- [ ] An upgraded install keeps its XP after setup.
+- [ ] Right after a run, the next workout overview shows the rest-day tip; a day later it does not.
 - [ ] Admin adds a player, resets their password, deletes them (cancel first, then confirm).
 - [ ] The new player starts at 0 XP, has an empty MEMORY and no PLAYERS panel.
 - [ ] After logout the next player sees none of the previous one's data, offline too.

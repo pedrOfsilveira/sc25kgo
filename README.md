@@ -39,7 +39,9 @@ services, no build step for the front-end.
 - Share card: a 1080×1350 image of the finished run (photo or cartridge art,
   XP, week/day, time) through the phone's share sheet, or downloaded.
 - Several players per instance, each with a password and private history, plus
-  a ranking. The first player is the admin and adds the others.
+  a ranking. The first player is the admin and adds the others; creating it
+  needs a one-time code printed in the server log, so nobody else can claim
+  a fresh instance.
 - Optional outer password (HTTP Basic Auth) to hide the whole app.
 - One-click backup for admins: a zip with the database and all photos.
 

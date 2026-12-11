@@ -7,10 +7,13 @@ from the platform docs; **not yet exercised on a real server**):
 - **[Fly.io](#flyio)** — container + persistent volume, HTTPS included.
 - **[Your own VPS](#vps-systemd--caddy)** — binary + systemd + Caddy for HTTPS.
 
-> **Finish setup immediately.** Until the first player is created, whoever
-> opens the URL first becomes the admin and owns any existing history. On the
-> internet, deploy with `SC25K_PASSWORD` set (an outer HTTP Basic Auth gate),
-> create your player, then keep or remove the gate.
+> **First run: the setup code.** Until the first player exists, the server
+> prints a line like `setup_code=K7QM-2XDP` to its log on every start. The
+> NEW GAME screen asks for it, so only someone who can read the log (you) can
+> create the admin. Find it with `fly logs` or `journalctl -u sc25k`. It
+> changes on every restart and stops being printed once setup is done.
+> `SC25K_PASSWORD` remains available as an extra outer gate if you want the
+> whole app hidden.
 >
 > `SC25K_CLIENT_IP_HEADER` must only name a header your proxy overwrites or
 > appends to; leave it empty when the app is reached directly.
@@ -33,6 +36,7 @@ fly secrets set SC25K_PASSWORD='a-long-random-password'
 
 # 4. Ship it
 fly deploy
+fly logs | grep setup_code   # the code for the NEW GAME screen
 fly open
 ```
 
@@ -94,6 +98,7 @@ sudo chmod 600 /etc/sc25k.env
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now sc25k
+journalctl -u sc25k | grep setup_code   # the code for the NEW GAME screen
 curl -s localhost:8080/healthz      # {"database":"ok","status":"ok"}
 ```
 

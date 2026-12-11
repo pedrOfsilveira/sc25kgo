@@ -21,6 +21,10 @@ type Options struct {
 	Password string
 	// Static is the file system with the web UI (index.html at its root).
 	Static fs.FS
+	// SetupCode is the one-time code needed to create the first admin. Leave
+	// it empty to have one generated and printed to the log (the usual case;
+	// tests set a fixed one).
+	SetupCode string
 	// ClientIPHeader names the header your reverse proxy puts the client
 	// address in (login rate limiting). Empty: use the TCP peer address.
 	ClientIPHeader string
@@ -44,6 +48,7 @@ func New(st *store.Store, opts Options) http.Handler {
 		opts.Logger = slog.Default()
 	}
 	s := &Server{store: st, opts: opts, log: opts.Logger, limiter: newLoginLimiter()}
+	s.announceSetup()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)

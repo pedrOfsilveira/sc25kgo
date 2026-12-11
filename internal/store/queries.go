@@ -89,6 +89,7 @@ type Progress struct {
 	NextStage         *StageSummary `json:"nextStage"` // null when every session is done
 	TotalRuns         int           `json:"totalRuns"`
 	TotalRunSeconds   int           `json:"totalRunSeconds"` // elapsed time of all runs
+	LastCompletedAt   *string       `json:"lastCompletedAt"` // most recent completed run, or null
 }
 
 // maxElapsed guards against garbage input (a run longer than 6 hours).
@@ -541,6 +542,11 @@ func (s *Store) GetProgress(ctx context.Context, userID int) (Progress, error) {
 		"SELECT COUNT(*), COALESCE(SUM(elapsed_seconds), 0) FROM runs WHERE user_id = ?", userID,
 	).Scan(&p.TotalRuns, &p.TotalRunSeconds); err != nil {
 		return Progress{}, fmt.Errorf("run totals: %w", err)
+	}
+	if err := s.db.QueryRowContext(ctx,
+		"SELECT MAX(created_at) FROM runs WHERE user_id = ? AND status = 'completed'", userID,
+	).Scan(&p.LastCompletedAt); err != nil {
+		return Progress{}, fmt.Errorf("last completed run: %w", err)
 	}
 
 	stages, err := s.ListStages(ctx)

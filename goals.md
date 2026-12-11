@@ -120,4 +120,6 @@ Reconsider only once the 27-session journey is reliable and in use:
       accents), auto-detected and switchable.
 - [x] Ranking by XP.
 - [x] Admin backup download (database + photos in one zip).
+- [x] First-run setup code from the server log (no race to claim a new instance).
+- [x] Rest-day tip when starting a run less than 20 h after the last one.
 - [ ] Shop.

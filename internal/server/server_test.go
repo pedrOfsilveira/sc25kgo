@@ -36,10 +36,11 @@ func newTestServer(t *testing.T, password string) *httptest.Server {
 
 	static := fstest.MapFS{"index.html": {Data: []byte("<h1>SC25K</h1>")}}
 	h := New(st, Options{
-		Password: password,
-		Static:   static,
-		PhotoDir: filepath.Join(t.TempDir(), "photos"),
-		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Password:  password,
+		Static:    static,
+		PhotoDir:  filepath.Join(t.TempDir(), "photos"),
+		SetupCode: "TEST-CODE",
+		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
@@ -47,7 +48,7 @@ func newTestServer(t *testing.T, password string) *httptest.Server {
 	jar, _ := cookiejar.New(nil)
 	srv.Client().Jar = jar
 	if password == "" {
-		if code := call(t, srv, "POST", "/api/auth/setup", `{"name":"admin","password":"secret1"}`, nil); code != 201 {
+		if code := call(t, srv, "POST", "/api/auth/setup", `{"name":"admin","password":"secret1","setupCode":"test-code"}`, nil); code != 201 {
 			t.Fatalf("setup = %d", code)
 		}
 	}
@@ -224,8 +225,11 @@ func TestAuthFlow(t *testing.T) {
 	if code := callAs(t, anon, srv, "GET", "/api/progress", "", nil); code != 401 {
 		t.Errorf("anonymous /api/progress = %d, want 401", code)
 	}
-	if code := callAs(t, anon, srv, "POST", "/api/auth/setup", `{"name":"x","password":"secret2"}`, nil); code != 400 {
-		t.Errorf("second setup = %d, want 400", code)
+	if code := callAs(t, anon, srv, "POST", "/api/auth/setup", `{"name":"x","password":"secret2","setupCode":"nope"}`, nil); code != 403 {
+		t.Errorf("setup with a wrong code = %d, want 403", code)
+	}
+	if code := callAs(t, anon, srv, "POST", "/api/auth/setup", `{"name":"x","password":"secret2","setupCode":"TEST-CODE"}`, nil); code != 400 {
+		t.Errorf("second setup with the right code = %d, want 400 (already done)", code)
 	}
 	if code := callAs(t, anon, srv, "POST", "/api/auth/login", `{"name":"admin","password":"wrong!!"}`, nil); code != 401 {
 		t.Errorf("bad password = %d, want 401", code)
@@ -352,5 +356,25 @@ func TestStaticFiles(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != 405 {
 		t.Errorf("POST / = %d, want 405", res.StatusCode)
+	}
+}
+
+func TestSetupCode(t *testing.T) {
+	if c := newSetupCode(); len(c) != 9 || c[4] != '-' || strings.ContainsAny(c, "01IO") {
+		t.Errorf("setup code %q has the wrong shape", c)
+	}
+	if newSetupCode() == newSetupCode() {
+		t.Error("setup codes must be random")
+	}
+	s := &Server{opts: Options{SetupCode: "K7QM-2XDP"}}
+	for _, ok := range []string{"K7QM-2XDP", "k7qm2xdp", " k7qm 2xdp "} {
+		if !s.checkSetupCode(ok) {
+			t.Errorf("%q rejected", ok)
+		}
+	}
+	for _, bad := range []string{"", "K7QM-2XDQ", "K7QM"} {
+		if s.checkSetupCode(bad) {
+			t.Errorf("%q accepted", bad)
+		}
 	}
 }

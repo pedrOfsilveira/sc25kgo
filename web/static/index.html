@@ -35,6 +35,10 @@
           <label class="alien-font caption" for="auth-confirm" data-i18n="confirmPassword">CONFIRM PASSWORD</label>
           <input id="auth-confirm" class="retro-input snes-font" type="password" autocomplete="new-password" minlength="6" maxlength="128">
         </div>
+        <div id="auth-code-row" hidden>
+          <label class="alien-font caption" for="auth-code" data-i18n="setupCode">SETUP CODE</label>
+          <input id="auth-code" class="retro-input snes-font" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX">
+        </div>
         <p id="auth-error" class="alien-font caption text-negative" role="alert" hidden></p>
         <button id="auth-submit" class="border-btn alien-font text-accent auth-submit" type="submit"></button>
       </form>
@@ -258,6 +262,7 @@
         <div class="workout-stat"><span class="alien-font caption" data-i18n="coolDown">COOL DOWN</span><span id="sum-cool" class="star-font text-warning"></span></div>
       </div>
       <div id="sum-reward" class="alien-font reward-line"></div>
+      <div id="sum-rest" class="alien-font reward-line rest-tip" hidden></div>
     </div>
     <div class="dialog-card-actions">
       <button class="border-btn alien-font text-info" type="button" data-close data-i18n="cancel">CANCEL</button>

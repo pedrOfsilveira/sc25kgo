@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"errors"
 	"net"
 	"net/http"
@@ -204,8 +206,23 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, p store.Pr
 
 // handleSetup names the first admin and sets their password (first run only).
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
-	var in credentials
+	ip := s.clientIP(r)
+	if wait := s.limiter.take(ip); wait > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+		respondError(w, http.StatusTooManyRequests, "too many attempts, try again later")
+		return
+	}
+	var in struct {
+		Name      string `json:"name"`
+		Password  string `json:"password"`
+		SetupCode string `json:"setupCode"`
+	}
 	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if !s.checkSetupCode(in.SetupCode) {
+		s.log.Warn("setup with a wrong code", "ip", ip)
+		respondError(w, http.StatusForbidden, "wrong setup code: it is printed in the server log")
 		return
 	}
 	p, err := s.store.Setup(r.Context(), in.Name, in.Password)
@@ -344,4 +361,50 @@ func (s *Server) handleRanking(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respondJSON(w, http.StatusOK, ranking)
+}
+
+// --- First-run setup code -------------------------------------------------------
+
+// announceSetup makes sure there is a setup code and, while nobody has a
+// password yet, prints it to the log. Only someone who can read the server
+// log (the owner) can create the first admin, so a freshly deployed instance
+// is not claimed by whoever happens to open the URL first.
+func (s *Server) announceSetup() {
+	if s.opts.SetupCode == "" {
+		s.opts.SetupCode = newSetupCode()
+	}
+	need, err := s.store.NeedsSetup(context.Background())
+	if err != nil {
+		s.log.Error("check setup", "err", err)
+		return
+	}
+	if need {
+		s.log.Warn("first run: open the app and enter this setup code to create the admin player",
+			"setup_code", s.opts.SetupCode)
+	}
+}
+
+// newSetupCode returns a short random code such as "K7QM-2XDP" (no 0/O/1/I).
+func newSetupCode() string {
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // 32 symbols: no modulo bias
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	out := make([]byte, 0, 9)
+	for i, c := range b {
+		if i == 4 {
+			out = append(out, '-')
+		}
+		out = append(out, alphabet[int(c)%len(alphabet)])
+	}
+	return string(out)
+}
+
+// checkSetupCode compares ignoring case, spaces and dashes.
+func (s *Server) checkSetupCode(got string) bool {
+	norm := func(v string) []byte {
+		return []byte(strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(v)))
+	}
+	return subtle.ConstantTimeCompare(norm(got), norm(s.opts.SetupCode)) == 1
 }

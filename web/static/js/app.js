@@ -285,6 +285,8 @@
     $('#auth-hint').textContent = t(setup ? 'authSetupHint' : 'authLoginHint');
     $('#auth-confirm-row').hidden = !setup;
     $('#auth-confirm').required = setup;
+    $('#auth-code-row').hidden = !setup;
+    $('#auth-code').required = setup;
     $('#auth-password').autocomplete = setup ? 'new-password' : 'current-password';
     $('#auth-submit').textContent = t(setup ? 'create' : 'loginBtn');
   }
@@ -302,7 +304,9 @@
       return;
     }
     try {
-      const user = await api('POST', setup ? '/api/auth/setup' : '/api/auth/login', { name, password });
+      const user = setup
+        ? await api('POST', '/api/auth/setup', { name, password, setupCode: $('#auth-code').value })
+        : await api('POST', '/api/auth/login', { name, password });
       toast(t('welcomeBack', { name: user.name }), 'positive');
       await startApp(user);
     } catch (ex) {
@@ -310,6 +314,7 @@
       if (ex instanceof ApiError) {
         if (ex.status === 401) msg = t('loginFailed');
         else if (ex.status === 429) msg = t('tooManyLogins');
+        else if (ex.status === 403 && setup) msg = t('setupCodeWrong');
         else msg = ex.message.toUpperCase();
       }
       err.textContent = stripAccents(msg);
@@ -1391,6 +1396,12 @@
     const reward = $('#sum-reward');
     reward.classList.toggle('repeat', repeat);
     reward.textContent = repeat ? t('repeatReward', { xp: Math.floor(stage.xp / 2) }) : t('reward', { xp: stage.xp });
+
+    // C25K is built around a rest day between runs; a gentle nudge only.
+    const last = state.progress?.lastCompletedAt ? new Date(state.progress.lastCompletedAt) : null;
+    const restTip = $('#sum-rest');
+    restTip.hidden = !(last && Date.now() - last.getTime() < 20 * 3600 * 1000);
+    restTip.textContent = t('restTip');
 
     $('#dlg-summary').showModal();
   }
